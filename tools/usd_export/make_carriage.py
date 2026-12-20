@@ -66,8 +66,10 @@ def _wheel(name, location, radius, collection):
     import bpy
     from mathutils import Vector
 
-    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=radius, depth=0.10,
-                                        location=location, rotation=(0, math.pi / 2, 0))
+    # 轮圈用 torus 而不是实心圆柱：实心盘会把辐条完全埋掉，看上去就是个"圆饼"。
+    bpy.ops.mesh.primitive_torus_add(major_radius=radius * 0.86, minor_radius=radius * 0.12,
+                                     major_segments=18, minor_segments=8,
+                                     location=location, rotation=(0, math.pi / 2, 0))
     obj = bpy.context.active_object
     obj.name = name
     bpy.ops.object.transform_apply(location=False, rotation=True, scale=False)
@@ -202,6 +204,8 @@ def _build_horse(root, nodes):
 
 
 def build(report):
+    import math
+
     import bpy
     from mathutils import Matrix, Vector
 
@@ -285,7 +289,46 @@ def build(report):
         if obj.type == "MESH":
             obj.data.materials.append(material)
 
-    # Horse: the blockout answer to "马匹奔跑" — legs are pivots the app swings.
+    # --- 装饰层：不改契约节点，只往既有 pivot 下面挂静态零件 -------------------
+    # 四根顶柱：让"箱子"读成"车厢"。
+    for sx in (1, -1):
+        for sy in (1, -1):
+            _box(f"Pillar_{'L' if sx > 0 else 'R'}{'F' if sy > 0 else 'B'}",
+                 (sx * (BODY_W / 2 - 0.12), sy * (BODY_L / 2 - 0.12),
+                  FLOOR_Z + BODY_H - 0.10),
+                 (0.07, 0.07, 0.12), root, bevel=0.01)
+
+    # 轮辐：挂在轮子节点下，所以轮子一转辐条跟着转，不会"轮盘转、辐条不转"。
+    for name, (wheel, _hub) in wheels.items():
+        for index in range(6):
+            angle = math.pi * index / 6
+            spoke = _box(f"{name}_Spoke{index}", (0, 0, 0),
+                         (0.025, 0.05, WHEEL_RADIUS * 1.72), root, bevel=0.0)
+            spoke.parent = wheel
+            spoke.matrix_parent_inverse = Matrix.Identity(4)
+            spoke.location = (0, 0, 0)
+            spoke.rotation_euler = (angle, 0, 0)
+
+    # 车门把手：挂在门 pivot 下，开门时跟着走。
+    handle = _box("DoorHandle", (0, 0, 0), (0.06, 0.05, 0.05), root, bevel=0.02)
+    handle.parent = door_pivot
+    handle.matrix_parent_inverse = Matrix.Identity(4)
+    handle.location = (0.05, -DOOR_W * 0.75, DOOR_H * 0.55)
+
+    # 檐口金边：两条细长条，AR 距离下就是"有做工"的第一眼线索。
+    for sy, tag in ((1, "F"), (-1, "B")):
+        _box(f"Trim_{tag}", (0, sy * (BODY_L / 2 + 0.005), FLOOR_Z + BODY_H - 0.02),
+             (BODY_W * 1.02, 0.02, 0.03), root, bevel=0.0)
+    # 车厢两侧的竖金条
+    for sx, tag in ((1, "L"), (-1, "R")):
+        _box(f"TrimSide_{tag}", (sx * (BODY_W / 2 + 0.005), 0, FLOOR_Z + BODY_H / 2),
+             (0.02, BODY_L * 0.96, 0.03), root, bevel=0.0)
+
+    # 马鞍毯：让"马背上一块布"把马和车厢的配色连起来（挂在 Horse_Body 下，
+    # 所以它天然跟着身体，而不是浮在空中）。
+    blanket = _box("Horse_SaddleBlanket", (0, HORSE_Y, HORSE_BODY_Z + HORSE_BODY_H / 2 + 0.01),
+                   (HORSE_BODY_W * 1.06, 0.46, 0.03), root, bevel=0.01)
+
     legs, horse_spec = _build_horse(root, nodes)
     # Tugs link the shaft tips to the horse's chest so it doesn't look unharnessed.
     for sx in (1, -1):
@@ -293,6 +336,13 @@ def build(report):
              (sx * 0.30, BODY_L / 2 + 1.02, FLOOR_Z - 0.06),
              (0.035, 0.62, 0.035), root, bevel=0.0)
 
+    gold = bpy.data.materials.new("CarriageGold")
+    gold.use_nodes = True
+    gold_bsdf = gold.node_tree.nodes.get("Principled BSDF")
+    if gold_bsdf is not None:
+        gold_bsdf.inputs["Base Color"].default_value = (0.55, 0.40, 0.14, 1)
+        gold_bsdf.inputs["Metallic"].default_value = 0.55
+        gold_bsdf.inputs["Roughness"].default_value = 0.38
     coat = bpy.data.materials.new("HorseCoat")
     coat.use_nodes = True
     coat_bsdf = coat.node_tree.nodes.get("Principled BSDF")
@@ -309,8 +359,11 @@ def build(report):
         if obj.type != "MESH":
             continue
         if obj.name.startswith("Horse_"):
-            obj.data.materials.append(hair if ("Mane" in obj.name or "Tail" in obj.name) else coat)
-        elif obj.name.startswith("Tug_"):
+            obj.data.materials.append(hair if ("Mane" in obj.name or "Tail" in obj.name or "SaddleBlanket" in obj.name) else coat)
+        elif obj.name.startswith(("Trim_", "TrimSide_", "Pillar_", "DoorHandle")):
+            obj.data.materials.append(gold)
+        else:
+            # 轮辐、车辕拉杆这类"结构件"跟车身同色。
             obj.data.materials.append(material)
 
     meshes = [o for o in root.objects if o.type == "MESH"]
@@ -330,6 +383,13 @@ def build(report):
     report.metric("floor_z_m", round(FLOOR_Z, 3))
     report.check("door_is_separate_node", "Door" in nodes, severity="error")
     report.check("four_wheels", sum(1 for n in nodes if n.startswith("Wheel_")) == 4,
+                 severity="error")
+    # 兜底：任何一个 mesh 没材质都会渲染成默认白，一眼就假。
+    report.check("every_mesh_has_material",
+                 all(len(o.data.materials) > 0 for o in root.objects if o.type == "MESH"),
+                 severity="error")
+    report.check("wheel_spokes",
+                 sum(1 for o in root.objects if "_Spoke" in o.name) == 24,
                  severity="error")
     report.check("horse_four_legs",
                  sum(1 for n in nodes if n.startswith("Horse_Leg_")) == 4,
