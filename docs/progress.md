@@ -307,3 +307,63 @@ Windows 上没有 Xcode GUI，`.xcodeproj` 是二进制形态的工程文件，�
 1. 真机验收（唯一没被 CI 替代的那一块）：iPhone 上跑平面检测 / 0.06 缩放后的真人比例 / 定位漂移 / 手势体感。
 2. 补 §4.2 idle/walk 与 §4.4 音乐（需要 CC0 资源 + 授权记录），补齐后在同一套 Blender 命令上烘焙。
 3. 与用户确认私有仓库内含"授权未知 PMX 及其派生 USDZ"是否可以接受，或改为不进 git 的 local_only 方式。
+
+---
+
+## 轮次 7（2026-12-20）：§4.2 idle/walk 与 §4.4 音乐——从"有文件"到"RealityKit 真的看得到"
+
+**触发**：用户指令"继续"，接着上一轮结尾提的待办往下做：给公主补待机与行走动作、以及舞蹈音乐。
+
+### 素材策略：不用来源不明的 VMD
+
+原计划的"找 CC0 VMD"没有落地——可下载的 MMD 动作站授权条款普遍不含商用再分发。改为**程序化生成**：`tools/motion_conversion/make_procedural_motions.py` 直接在**骨架空间**写姿态，自己造 idle（2.0 s）与 walk（1.0 s 一个完整步态）。这样授权链干净：动作是我们自己算出来的。
+
+| 动作 | 帧 | 驱动骨骼 | 循环闭合 | 报告 |
+| --- | --- | --- | --- | --- |
+| idle | 61 @30fps（2.0 s） | 12 根（呼吸 + 重心摆动 + 头部滞后） | `max_matrix_delta=0` | `idle_motion.json` passed |
+| walk | 31 @30fps（1.0 s） | 11 根（足ＩＫ + センター 双峰 + 反向扭转 + 手臂反摆） | `max_matrix_delta=0` | `walk_motion.json` passed |
+
+两个动作都做了 WORKBENCH 离线渲染目视验收（`previews/idle_mid.png`、`previews/walk_quarter.png`）：手臂垂落体侧、双脚交替前后，不是"抽筋"的姿态。**注意**：walk 的腿只能靠 `足ＩＫ.L/R` 的位移来驱动，`ひざ` 上的 IK 约束让 FK 大腿无效，这一点已在工具里写成注释。
+
+### §4.4 音乐
+
+`tools/audio/make_ambient_music.py` 用 stdlib `wave` 合成 60 s、22.05 kHz、单声道 16-bit 的《冰公主主题》（A 小调 pad 四段 + 冰铃琶音，余弦淡入淡出），2,646,044 B，峰值 0.757（未削顶）。`AudioManager.playMusic` 的扩展名白名单从 `["m4a"]` 扩到 `["m4a","wav","mp3","caf"]`，`DanceCatalog` 的 `musicName` 指向它。CI 里 `testBundledDanceMusicPlayable` / `testBundledDanceMusicFileIsValidAudio` 两条通过。
+
+### 关键实测：RealityKit 为什么"看不见"动作 USDZ
+
+这是本轮最贵的一课，四次 CI 才定位清楚，逐条记下来免得以后再踩：
+
+| 尝试 | 文件 | RealityKit 结果 | 结论 |
+| --- | --- | --- | --- |
+| 删掉全部网格（纯骨架 + 动画） | 1.5 MB / 0.85 MB | `availableAnimations` **为空** | Blender 无蒙皮网格时不写 `UsdSkelRoot` |
+| 用 pxr 手工把 `Anastasia_arm` 改型为 `SkelRoot` 并重打包 | 1,517,698 B | 仍为空 | 有 SkelRoot 但**没有蒙皮图元**，骨架不实例化 |
+| 保留一个网格但 `export_meshes=False` | 同上 | 仍为空 | 文件里有 `SkelRoot`、有 `Skeleton`、也**有 0 个 Mesh** |
+| 换成"真的绑到一根骨上的 4 顶点占位网格"（`PrincessAR_ClipStub`，蒙皮到 `センター`） | 1,518,260 B / 846,947 B | **`availableAnimations` 有 1 条** | ✅ 走通 |
+
+所以真正的约束是：**动作 USDZ 必须带一个真的被骨架形变的蒙皮图元**，否则 RealityKit 不会为它实例化骨架，文件里的动画就永远拿不到。占位网格只有 4 个顶点、几 KB，视觉上不可见，代价可以忽略——这比"每个动作背一整套 11 MB 模型（合计 33 MB）"划算得多。
+
+同时确认的死路（勿重复）：Blender 5.3 的 `wm.usd_export` 只有 `export_animation` 布尔，没有 `export_animation_mode` 之类枚举；把多条动作堆成 NLA 轨道导出，`UsdSkel.Animation` 计数仍然恒为 1——**一个物体只能导出一条动画**，"多动作同文件"这条路不存在。
+
+### iOS 侧
+
+- 令牌约定不变：`file:PrincessAnastasiaIdle` / `file:PrincessAnastasiaWalk` 表示独立动作 USDZ，空串表示回静止姿态。
+- `RealityKitPrincessAnimator` 装载动作文件后，把它的 `AnimationResource` 直接 `playAnimation` 到**模型实体**上（不是动作实体）——动作文件与模型的关节路径逐个一致，RealityKit 按节点名绑定。
+- 新增 `PrincessAnimatorTests`（4 条）：令牌解析、动作可解析出动画、播放请求被接受、空令牌等价回静止姿态。
+- 撤掉 `testExternalClipSkeletonMatchesModel`：RealityKit 整个模型只暴露 6 个节点，不暴露 772 个关节，按节点名比对骨架在模拟器里根本不成立。这项校验改由 `validate_usd.py --joints-from` 在 Python/OpenUSD 侧逐个比对关节路径完成。
+- `testExternalClipFilesCarryAnimations` 的 `availableAnimations[0]` 加了 `guard`：上一轮它数组越界把整个测试进程打崩，断言失败反倒看不见。
+
+### 结果
+
+- `ios-build` run **50623566413**：`Executed 67 tests, with 1 test skipped and 0 failures`，**TEST SUCCEEDED**（含新增 4 条 animator 用例，以及此前红的 2 条动作文件用例转绿）。
+- `validate` 同轮 success。
+
+### 仍然没验证的（不粉饰）
+
+- **真机上动作"看起来对不对"**没有验收：模拟器能证明"RealityKit 拿到了动画、播放请求被接受"，不能证明 772 根关节按名字真的对齐、不出现模型炸开或 T-pose 抖动。这一条只能等 iPhone。
+- 动作是程序化生成的，风格上偏"能看"而不是"好看"——没有 artisan 手 K 的细微节奏。若要更自然，需要授权明确的动捕数据。
+
+### 下一轮
+
+1. 真机验收清单（平面检测 / 0.06 缩放后的真人比例 / idle 与 walk 的观感 / 转身与位移）。
+2. §4.5 马车与马匹画面、§4.6 音乐控制 UI（音量、淡入淡出、随动作暂停）。
+3. 与用户确认：仓库内"授权未知 PMX 及其派生 USDZ"是否可接受；动作文件要不要再迭代一版更自然的节奏。

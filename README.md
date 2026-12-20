@@ -113,7 +113,9 @@ tests/python/          pytest
 
 公主角色模型已有真实样本（用户提供的安娜丝塔夏 PMX），但**授权不明 + 原贴图缺失**，需用户确认后才能进发布包。配色已用项目自绘的平涂方案顶上（能看，但不是原画还原，眼部细节尤其弱）。另有 CC0 舞蹈动作可自由使用。详见 `docs/progress.md` 轮次 3–4 与 `assets/licenses/_pending_user_supplied_anastasia.json`。
 
-**Swift 代码已在 macOS 上真编译、真跑测试**：GitHub Actions 的 `ios-build` 工作流（`.github/workflows/ios-build.yml`，macos-latest）完成 `xcodegen generate` → `xcodebuild build` → `xcodebuild test`，最新一轮 **BUILD SUCCEEDED + TEST SUCCEEDED，64 条 XCTest 全跑（1 条按设计 skip 掉需要真机 AR 能力的用例）**。Windows 本机仍没有 Xcode，`scripts/ios_test.sh` 在 Windows 上继续 `exit 3`，不伪造结果。
+**Swift 代码已在 macOS 上真编译、真跑测试**：GitHub Actions 的 `ios-build` 工作流（`.github/workflows/ios-build.yml`，macos-latest）完成 `xcodegen generate` → `xcodebuild build` → `xcodebuild test`，最新一轮 **BUILD SUCCEEDED + TEST SUCCEEDED，67 条 XCTest 全跑（1 条按设计 skip 掉需要真机 AR 能力的用例）**。Windows 本机仍没有 Xcode，`scripts/ios_test.sh` 在 Windows 上继续 `exit 3`，不伪造结果。
+
+**动作与音乐**：待机（2.0 s 循环）与行走（1.0 s 一步态）由 `tools/motion_conversion/make_procedural_motions.py` 程序化生成，各自导成一个独立动作 USDZ（1.5 MB / 0.85 MB）；舞蹈音乐由 `tools/audio/make_ambient_music.py` 程序合成 60 s WAV（2.6 MB）。全部素材都是我们算出来的，不依赖来源不明的 VMD/音频。要点：动作 USDZ 必须带一个**真的被骨架形变的蒙皮图元**，否则 RealityKit 的 `availableAnimations` 会是空的（用一个 4 顶点占位网格解决，详见 `docs/testing.md` §8.1）。
 
 模拟器上没覆盖的仍然是**真机验收**：平面检测、比例、定位稳定性、手势体感只能上 iPhone 才能算数，CI 绿不等于真机可用。
 

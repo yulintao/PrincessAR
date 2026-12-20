@@ -37,14 +37,14 @@
 | 4.1 ARKit World Tracking、水平平面检测、点击放置、重新放置、重置、会话异常恢复、权限与设备能力检测 | 🟡 | 代码齐（`ARSessionController`/`ARPlacementManager`/`ARSceneManager`/`ARAvailability`），单测覆盖状态与仲裁；**真机从未运行**，平面检测效果无法在 Windows 断言 |
 | 4.1 禁止用屏幕坐标代替真实 AR 定位 | ✅ | 放置走 raycast + ARAnchor，不用屏幕坐标叠加 |
 | 4.2 加载本地 USDZ、完整骨骼 | ✅ | `PrincessAnastasia.usdz`：772 关节、74,904 点、83,493 三角；`PrincessAssetTests` 装载断言（已在 CI 模拟器上真实运行并通过：动画存在、包围盒 1.3–2.0 m） |
-| 4.2 Idle / Walk 动作 | ❌ | **没有 idle / walk 动作资源**。现实现是 `assetName = ""` → `stopAllAnimations()` 回 rest pose，**没有伪造一个待机动画**。要补齐必须另找 CC0 VMD 的 idle/walk 并重跑烘焙 |
+| 4.2 Idle / Walk 动作 | ✅ | `PrincessAnastasiaIdle.usdz`（61 帧 / 2.0 s 循环）、`PrincessAnastasiaWalk.usdz`（31 帧 / 1.0 s 一步态），由 `tools/motion_conversion/make_procedural_motions.py` 程序化生成（不用来源不明的 VMD，授权链干净），循环闭合 `max_matrix_delta=0`，WORKBENCH 渲染目视验收过。CI 上 `availableAnimations` 非空、播放请求被接受。**真机观感未验收** |
 | 4.2 Dance 动作、动画切换、结束回 Idle | 🟡 | 烘焙进 USDZ 的 `Helltaker_like_dance_1min_1` 可播；清单只列这一条（不列没资源的按钮）。"结束回 Idle" 目前等价于回 rest pose |
-| 4.2 **模型资源与动画资源分离管理** | ❌ | 现状是"一个 USDZ 里同时装骨骼与动画"。RealityKit 对独立动画 USD 的绑定依赖关节名匹配，Blender 导出的独立 SkelAnimation 未经真机验证就不能算可用；因此**保留单文件，并在文档里明确这是与参考实现的偏离**，待真机能验证独立动画后再拆 |
+| 4.2 **模型资源与动画资源分离管理** | 🟡 | 已落地：模型 `PrincessAnastasia.usdz`（含舞蹈）单独一个文件，idle/walk 各一个独立动作 USDZ，`AnimationClip` 用 `file:` 令牌区分，`RealityKitPrincessAnimator` 带缓存与预装载。关键坑已定位：动作 USDZ 必须带**真的被骨架形变的蒙皮图元**（用一个 4 顶点占位网格满足），否则 RealityKit 静默读不到动画。跨实体播放（把动作文件里的 `AnimationResource` 播到模型骨架上）在模拟器只能验证"请求被接受"，**关节是否真的对齐要真机** |
 | 4.3 单指水平拖动旋转、双指缩放、单指放置、重置，手势不冲突 | 🟡 | `ARGestureController` + `GestureArbiterTests`（仲裁优先级、冲突拒绝）已覆盖逻辑；触摸手感与稳定性必须真机验收 |
 | 4.4 舞蹈列表/播放/暂停/恢复/停止/结束回 Idle/多舞蹈扩展 | 🟡 | `DanceCatalog`（id 唯一、资源名非空校验）+ `AnimationManager`（注入 `playHook`/`stopHook`，全部可单测）；暂停/恢复依赖 RealityKit 控制器，未真机验证 |
-| 4.4 舞蹈音乐同步 | ❌ | 目录里**没有音频资源**，`musicName` 为 nil。`AudioManager` 通过 `AudioPlaying` 协议可单测，但没有 m4a 就没法真放；找 CC0 音乐需要新的授权记录 |
+| 4.4 舞蹈音乐同步 | 🟡 | 音乐已就位：`tools/audio/make_ambient_music.py` 程序合成 60 s / 22.05 kHz / 单声道 WAV（《冰公主主题》，2.6 MB，峰值 0.757 未削顶），`DanceCatalog.musicName` 指向它，`AudioManager.playMusic` 支持 wav。CI 里 AVFoundation 能打开且格式合法、play 路径通。**与舞蹈的逐帧对齐（偏移 <100 ms）只有真机能验收** |
 | 4.5 马车入场（马匹奔跑、车轮、由远及近、减速、停车、开门、下车、到位） | 🟡 | 本轮新增 `Features/Carriage/CarriageEntranceStateMachine.swift`：`waiting → carriageApproaching → carriageStopping → doorOpening → princessExiting → princessArrived`，含时间轴、掉帧补阶段、abort/reset，10 条单测。**马车/马匹模型与动画资源为 0**，所以只有流程、没有画面 |
-| 4.6 UI 不遮挡主体，含放置提示、跳舞、舞蹈选择、音乐控制、重置、加载、错误 | 🟡 | `ARContainerView`、`RootView`、`DancePickerView` 已在；**音乐控制 UI 未做**（没有音频资源，做了也是死按钮） |
+| 4.6 UI 不遮挡主体，含放置提示、跳舞、舞蹈选择、音乐控制、重置、加载、错误 | 🟡 | `ARContainerView`、`RootView`、`DancePickerView` 已在，音频资源也已就位；**音量/静音/淡入淡出这类音乐控制 UI 仍未做**（`AudioManager` 侧接口够用，属 UI 工作） |
 
 ## 4. 资源自动化（§5）
 
@@ -95,8 +95,8 @@
 
 ## 8. 已知阻塞与前置条件（按解除顺序）
 
-1. **真机 iPhone**：CI 已给出"能编译、64 条测试能跑"，但 4.2 的动画资源分离取舍与 5.4 的真机验证仍必须上真机才能定。
+1. **真机 iPhone**：CI 已给出"能编译、67 条测试能跑"，但独立动作 USDZ 在真机上是否按关节名正确绑定（画面不炸、不 T-pose）、以及 5.4 的真机验证仍必须上真机才能定。
 2. **iPhone 真机**：决定 AR 体感、比例、稳定性、手势冲突的最终判定。
 3. **公主 PMX 授权**：决定能否进发布包（当前只能本地验证）。
-4. **缺的资源**（idle/walk VMD、舞蹈音乐、马车、马匹）：决定 P2 的"音乐同步/待机"和 P3 的画面。
+4. **缺的资源**（马车、马匹）：决定 P3 的画面；idle/walk 已用程序化动作补齐，舞蹈音乐已程序合成。
 5. 贴图：原作者贴图缺失，已用自绘平涂替代；要还原原画必须补贴图。

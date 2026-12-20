@@ -7,7 +7,7 @@
 | 解析单元 | pytest | `tests/python/` | ✅ |
 | 授权/清单门禁 | pytest + `validate_assets.py` | `tests/python/test_license_registry.py` | ✅ |
 | 流水线集成 | `scripts/convert_assets.py`（真实 Blender 无头） | 报告 `assets/intermediate/reports/` | ✅ |
-| iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ❌ 需 macOS |
+| iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ✅ GitHub Actions macos runner（67 条，1 条真机用例 skip） |
 | 真机验收 | 手工清单 + 日志 | `docs/testing.md` 第 5 节 | ❌ 需 iPhone |
 
 ## 2. Python 测试（当前 45 项全绿）
@@ -76,10 +76,11 @@ e:\ProgramData\miniconda3\python.exe scripts\convert_assets.py `
 | `Tests/GestureArbiterTests.swift` | 手势仲裁：各状态允许的意图、dancing 下禁放置、并发手势互斥、夹紧 | 6 |
 | `Tests/AnimationManagerTests.swift` | 动画装载/播放/暂停/过渡/停止、重复播放拒绝、hook 失败上报、结束回调只对非循环生效 | 10 |
 | `Tests/DanceCatalogTests.swift` | 舞蹈清单校验（空/重复 id/非法字段）、内建清单只列真正烘焙进去的那一条（当前 1 条 `helltaker_like_1`） | 5 |
-| `Tests/AudioManagerTests.swift` | play/pause/resume/stop（含 `playMusic` 会先 `stop()` 掉上一个 backend 的前置行为）、缺文件/缺后端/未播先续、`synchronizeAudio` 偏差 >100 ms 才纠偏 | 6 |
+| `Tests/AudioManagerTests.swift` | play/pause/resume/stop（含 `playMusic` 会先 `stop()` 掉上一个 backend 的前置行为）、缺文件/缺后端/未播先续、`synchronizeAudio` 偏差 >100 ms 才纠偏、包内 60 s 舞蹈音乐能被 AVFoundation 打开且声道/采样率合法 | 8 |
 | `Tests/PrincessControllerTests.swift` | 未装载时播动作报错、缩放夹紧 0.5–2.0、绕 Y 轴旋转累加、reset、舞蹈过渡、卸载清状态 | 7 |
 | `Tests/ARSessionTests.swift` | `ARAvailabilityEvaluator` 五态矩阵、不可用时 `startSession` 抛错、pause 幂等、错误广播、配置含 horizontal | 8（含 1 条真机 skip） |
-| `Tests/PrincessAssetTests.swift` | 真装载包内 `PrincessAnastasia.usdz`：①有动画（**不按名字断言**——RealityKit 实测只给 `global scene animation` / `default subtree animation` 这类通用名，且 iOS 17 SDK 的 `AnimationResource` 没有 `duration` 可读），改为 `playAnimation` 建出 controller 且 `availableAnimations` 非空 ②包围盒高度 1.3–2.0 m（0.06 缩放是否真的变成米制真人比例）。模拟器可跑，但**不能当作真机验收** | 2 |
+| `Tests/PrincessAnimatorTests.swift` | 独立动作 USDZ 的 `file:` 令牌：`file:xxx` 解析成资源名、`file:`/空串/裸名各自返回 nil、`preloadExternalClips` 能把 idle+walk 都解析出动画、把动作资源 `playAnimation` 到**模型实体**上请求被接受、空令牌等价回静止姿态（不用动画名断言，理由同下） | 4 |
+| `Tests/PrincessAssetTests.swift` | 真装载包内 `PrincessAnastasia.usdz`：①有动画（**不按名字断言**——RealityKit 实测只给 `global scene animation` / `default subtree animation` 这类通用名，且 iOS 17 SDK 的 `AnimationResource` 没有 `duration` 可读），改为 `playAnimation` 建出 controller 且 `availableAnimations` 非空 ②包围盒高度 1.3–2.0 m（0.06 缩放是否真的变成米制真人比例）③包内动作文件 `PrincessAnastasiaIdle/Walk.usdz` 的 `availableAnimations` 非空（**这条是回归门禁**：动作文件一旦丢掉“被骨架形变的占位蒙皮网格”，RealityKit 就静默读不到动画，见 §8 的实测表）。模拟器可跑，但**不能当作真机验收** | 4 |
 | `Tests/CarriageEntranceTests.swift` | P3 入场状态机：顺序走完 6 阶段、掉帧大 delta 不吞阶段、阶段时长与时间轴一致、重复 start 拒绝、演出中 abort、abort 幂等、reset 仅终态可用、禁止跳到 arrived、history 时间戳、与 `SceneStateMachine` 的 `.entering → .idle` 联动契约 | 11 |
 
 设计约束：可测逻辑（状态机、手势仲裁、动画账本、音频、清单）一律走协议/闭包注入，不 import RealityKit 的重逻辑不进单测；`RealityKitPrincessAnimator` 通过 `entity` 注入让 `PrincessController` 能用空 `Entity` 测变换。
@@ -97,10 +98,28 @@ Windows 没有 Xcode，所以 iOS 侧的编译与 XCTest 全部在 GitHub Action
 - 日志以 artifact `princessar-xcode-logs`（`xcodebuild-build.log`、`xcodebuild-test.log`）上传；本地取日志：`gh run download <run-id> -n princessar-xcode-logs -D ci-logs`（`ci-logs/` 已 gitignore，取之前先删旧目录）。
 - `.github/workflows/validate.yml`：Linux + Python 3.12，跑 `validate_assets.py` 与 `pytest tests/python`。
 
-**最新一轮结果**：`BUILD SUCCEEDED` + `TEST SUCCEEDED`，`Executed 64 tests, with 1 test skipped and 0 failures`。被 skip 的是 `ARSessionControllerTests.testPauseBroadcastsEventWhenRunning`（原因写明：requires real device with AR capabilities）。
+**最新一轮结果（run 50623566413）**：`BUILD SUCCEEDED` + `TEST SUCCEEDED`，`Executed 67 tests, with 1 test skipped and 0 failures`。被 skip 的是 `ARSessionControllerTests.testPauseBroadcastsEventWhenRunning`（原因写明：requires real device with AR capabilities）。
 
 **CI 的覆盖边界（必须如实写）**：
 
 1. 模拟器没有 AR 追踪能力，AR 相关断言验证的是兜底分支，不是真机行为。
 2. `assets/intermediate/` 被 gitignore，所以依赖 `assets/intermediate/reports/*.json` 的 pytest 用例在 CI 的干净 clone 里会 skip；CI 的 Python 覆盖只等价于 schema / parser / licence 这类用例，**不等于本机 45 passed 的覆盖面**。
 3. CI 绿 ≠ 真机可交付；第 5 节的人工清单一条都没被替代。
+
+
+### 8.1 独立动作 USDZ 的 RealityKit 实测（四次 CI 才定案）
+
+让 idle/walk 这类“独立动作文件”（模型与动画分离，PROJECT_SPEC §4.2）在 RealityKit 里真的可播，踩了四遍坑。结论按顺序记，避免重试：
+
+| 尝试 | 文件内容 | `availableAnimations` | 原因 |
+| --- | --- | --- | --- |
+| 删掉全部网格 | 骨架 + `SkelAnimation` | 空 | Blender 没有“被骨架形变的网格”时不写 `UsdSkelRoot` |
+| pxr 手工把骨架父 prim 改型为 `SkelRoot` 后重打包（`tools/usd_export/add_skelroot.py`） | 同上 + `SkelRoot` | 空 | 有 SkelRoot 但没有蒙皮图元，骨架不实例化 |
+| 保留一个网格但 `export_meshes=False` | 有 `SkelRoot`、有 `Skeleton`、**0 个 Mesh** | 空 | 同样没有蒙皮图元 |
+| 4 顶点占位网格 `PrincessAR_ClipStub`，真绑到 `センター`（`export_usd.py --animation-only`） | `SkelRoot` + `Skeleton` + 1 个 4 顶点蒙皮 Mesh + 1 条动画 | **1 条** | ✅ 可用 |
+
+**门禁**：`tests` 里的 `testExternalClipFilesCarryAnimations` 就是这个回归线——动作文件一旦丢掉“被骨架形变的占位蒙皮网格”，它会立刻红，而不是等到真机上才发现“点了按钮没反应”。
+
+**同时确认不可行**：Blender 5.3 `wm.usd_export` 只有 `export_animation` 布尔，没有 `export_animation_mode` 之类枚举；把多条动作堆 NLA 轨道导出后 `UsdSkel.Animation` 计数恒为 1——一个物体只导出一条动画。
+
+**仍然不可在模拟器验证**：772 根关节是否按名字真的对齐（模型只暴露 6 个节点）。`validate_usd.py --joints-from` 在离线侧逐个比对关节路径，但“画面不炸”这件事只有真机能定论。
