@@ -96,8 +96,35 @@ def resample_action(armature, old_fps, new_fps, scene):
     return moved
 
 
+def _keep_smallest_mesh(meshes):
+    """Delete every mesh but the smallest *skinned* one (animation-only export).
+
+    A rigid accessory parented to a bone is not enough: Blender only writes
+    ``UsdSkelRoot`` when a mesh is actually deformed by the armature, and without
+    a SkelRoot RealityKit instantiates no skeleton — the package then reports
+    zero available animations (measured against a mesh-less export).
+    """
+    import bpy
+
+    def is_skinned(obj):
+        return any(mod.type == "ARMATURE" for mod in obj.modifiers) \
+            and len(obj.data.vertices) > 0
+
+    candidates = [obj for obj in meshes if is_skinned(obj)]
+    if not candidates:
+        return None, []
+    ranked = sorted(candidates, key=lambda m: len(m.data.vertices))
+    kept = ranked[0]
+    removed = []
+    for obj in meshes:
+        if obj.name == kept.name:
+            continue
+        removed.append(obj.name)
+        bpy.data.objects.remove(obj, do_unlink=True)
+    return kept.name, removed
+
+
 def filtered_options(operator):
-    """Map semantic options onto the RNA names this Blender build exposes."""
     rna = operator.get_rna_type()
     available = {p.identifier for p in rna.properties if p.identifier != "rna_type"}
     applied, unresolved = {}, []
@@ -142,13 +169,15 @@ def run(args):
 
     meshes = mmd_env.mesh_objects()
     if args.animation_only:
-        # Delete the meshes *before* exporting. Hiding them is not enough: the
-        # exporter walks the whole scene graph and would still emit skinned
-        # mesh prims that reference geometry we do not want in this file.
-        report.metric("meshes_removed_for_animation_only", [m.name for m in meshes])
-        for obj in meshes:
-            bpy.data.objects.remove(obj, do_unlink=True)
-        meshes = []
+        # Keep exactly one (the smallest) skinned mesh. Deleting every mesh loses
+        # the SkelRoot: Blender only writes UsdSkelRoot when a skinned mesh is
+        # present, and RealityKit refuses a package without one — measured,
+        # `availableAnimations` came back empty on a mesh-less file. One tiny
+        # mesh costs a few hundred KB and keeps the skeleton playable.
+        kept, removed = _keep_smallest_mesh(meshes)
+        report.metric("animation_only_kept_mesh", kept)
+        report.metric("animation_only_removed_meshes", removed)
+        meshes = mmd_env.mesh_objects()
         report.check("animation_only_has_armature",
                      any(o.type == "ARMATURE" for o in bpy.data.objects),
                      severity="error")

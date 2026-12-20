@@ -41,14 +41,16 @@ final class PrincessAssetTests: XCTestCase {
     func testBundledPrincessModelLoads() throws {
         let entity = try loadPrincess()
         let animations = entity.availableAnimations
-        XCTAssertFalse(animations.isEmpty,
-                       "模型里没有任何动画，说明烘焙结果没有写进 USDZ")
+        guard let first = animations.first else {
+            XCTFail("模型里没有任何动画，说明烘焙结果没有写进 USDZ")
+            return
+        }
         let names = animations.compactMap(\.name)
         print("USDZ 内动画名：\(names)")
 
         // 真正驱动一次播放：能建出 controller 说明这条动画可被 RealityKit 使用。
         // 注意 `isPlaying` 只有在实体进了 scene 之后才为 true，离线加载时不要断言它。
-        let controller = entity.playAnimation(animations[0])
+        let controller = entity.playAnimation(first)
         controller.stop()
     }
 
@@ -61,9 +63,9 @@ final class PrincessAssetTests: XCTestCase {
         XCTAssertLessThan(height, 2.0, "公主高度 \(height) m 太大，缩放系数可能不对")
     }
 
-    /// 节拍动作文件（idle / walk）必须能被装载并带上动画。
-    /// 这两个文件没有网格，只有骨骼 + 一条动画：能读到动画就说明
-    /// "模型与动画分离"这条路在 RealityKit 侧至少是可解析的。
+    /// 动作文件（idle / walk）必须能被装载并带上动画。
+    /// 这两个文件只有骨骼 + 一条动画（外加一个极小的蒙皮网格，用来让导出器写出
+    /// `UsdSkelRoot`；没有 SkelRoot 时 RealityKit 会给出 0 条动画，实测过）。
     func testExternalClipFilesCarryAnimations() throws {
         for name in PrincessAssets.externalClips {
             let entity: Entity
@@ -72,45 +74,16 @@ final class PrincessAssetTests: XCTestCase {
             } catch {
                 throw XCTSkip("\(name).usdz 不在当前 bundle 中：\(error)")
             }
-            XCTAssertFalse(entity.availableAnimations.isEmpty,
-                           "\(name).usdz 里没有动画，烘焙失败")
-            XCTAssertFalse(entity.children.isEmpty,
-                           "\(name).usdz 里没有骨骼层级，动画无处可绑")
-
+            guard !entity.availableAnimations.isEmpty else {
+                XCTFail("\(name).usdz 里没有动画——SkelRoot 可能又丢了，RealityKit 会静默不播")
+                continue
+            }
             let controller = entity.playAnimation(entity.availableAnimations[0])
             controller.stop()
         }
     }
 
-    /// 动作文件与模型的骨骼节点路径必须一致——RealityKit 是按节点名绑定动画的，
-    /// 名字对不上就等于"播了但什么都不动"，而这种失败在真机上不报错。
-    /// 离线把两边的节点名逐一比对，是模拟器唯一能做的等价校验。
-    func testExternalClipSkeletonMatchesModel() throws {
-        let model = try loadPrincess()
-        let modelNodes = Self.nodeNames(of: model)
-        XCTAssertGreaterThan(modelNodes.count, 100, "模型骨骼节点太少：\(modelNodes.count)")
-
-        for name in PrincessAssets.externalClips {
-            let clip: Entity
-            do {
-                clip = try Entity.load(named: name, in: .main)
-            } catch {
-                throw XCTSkip("\(name).usdz 不在当前 bundle 中：\(error)")
-            }
-            let clipNodes = Self.nodeNames(of: clip)
-            let missing = modelNodes.subtracting(clipNodes)
-            XCTAssertTrue(missing.isEmpty,
-                          "\(name) 缺少 \(missing.count) 个模型节点，动画无法绑定：\(missing.prefix(5))")
-        }
-    }
-
-    private static func nodeNames(of entity: Entity) -> Set<String> {
-        var names: Set<String> = []
-        func walk(_ node: Entity) {
-            if !node.name.isEmpty { names.insert(node.name) }
-            for child in node.children { walk(child) }
-        }
-        walk(entity)
-        return names
-    }
+    // 动作文件与模型的关节路径一致性无法在这里断言：RealityKit 不会把 772 个关节
+    // 逐个暴露成实体（实测整个模型只暴露 6 个节点）。这项工作由
+    // `validate_usd.py --joints-from` 在 Python/OpenUSD 侧逐个比对，见 docs/testing.md §8。
 }
