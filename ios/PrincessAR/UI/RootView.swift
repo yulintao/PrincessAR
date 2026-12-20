@@ -71,30 +71,66 @@ public struct RootView: View {
     }
 
     private var bottomControls: some View {
-        HStack(spacing: 14) {
-            controlButton(systemName: "arrow.counterclockwise", label: "重置") {
-                viewModel.resetScene()
+        VStack(spacing: 12) {
+            if viewModel.isMusicEnabled {
+                musicVolumeRow
             }
-            controlButton(systemName: viewModel.isMusicEnabled ? "speaker.wave.2.fill" : "speaker.slash",
-                          label: "音乐") {
-                viewModel.toggleMusic()
+            HStack(spacing: 14) {
+                controlButton(systemName: "arrow.counterclockwise", label: "重置") {
+                    viewModel.resetScene()
+                }
+                controlButton(systemName: viewModel.isMusicEnabled ? "speaker.wave.2.fill" : "speaker.slash",
+                              label: "音乐") {
+                    viewModel.toggleMusic()
+                }
+                controlButton(systemName: "list.bullet", label: "舞蹈") {
+                    showsDancePicker = true
+                }
+                controlButton(systemName: "car.fill", label: "马车") {
+                    if viewModel.state == .entering {
+                        viewModel.abortEntrance(reason: "button abort")
+                    } else {
+                        viewModel.startEntrance()
+                    }
+                }
+                .opacity(viewModel.canStartEntrance || viewModel.state == .entering ? 1 : 0.4)
+                .disabled(!(viewModel.canStartEntrance || viewModel.state == .entering))
+                .accessibilityIdentifier("entranceButton")
+
+                Button {
+                    viewModel.toggleDance()
+                } label: {
+                    Label(viewModel.state == .dancing ? "停止跳舞" : "跳舞",
+                          systemImage: viewModel.state == .dancing ? "stop.fill" : "figure.dance")
+                        .font(.system(size: 15, weight: .semibold))
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .background(.ultraThinMaterial, in: Capsule())
+                }
+                .disabled(!(viewModel.state == .idle || viewModel.state == .dancing))
+                .accessibilityIdentifier("danceButton")
             }
-            controlButton(systemName: "list.bullet", label: "舞蹈") {
-                showsDancePicker = true
-            }
-            Button {
-                viewModel.toggleDance()
-            } label: {
-                Label(viewModel.state == .dancing ? "停止跳舞" : "跳舞",
-                      systemImage: viewModel.state == .dancing ? "stop.fill" : "figure.dance")
-                    .font(.system(size: 15, weight: .semibold))
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .background(.ultraThinMaterial, in: Capsule())
-            }
-            .disabled(!(viewModel.state == .idle || viewModel.state == .dancing))
-            .accessibilityIdentifier("danceButton")
         }
+    }
+
+    /// 音乐音量：滑杆只在音乐开启时出现，避免 HUD 常态占地方（§4.6）。
+    private var musicVolumeRow: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "speaker.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Slider(value: Binding(
+                get: { Double(viewModel.musicVolume) },
+                set: { viewModel.musicVolume = Float($0) }), in: 0...1)
+                .frame(maxWidth: 200)
+                .accessibilityIdentifier("musicVolumeSlider")
+            Image(systemName: "speaker.wave.3.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
     }
 
     private func controlButton(systemName: String, label: String,

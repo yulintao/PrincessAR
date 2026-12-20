@@ -22,6 +22,10 @@ def parse_args():
     parser.add_argument("--blend", required=True)
     parser.add_argument("--out-png", required=True)
     parser.add_argument("--size", type=int, default=768)
+    parser.add_argument("--yaw-deg", type=float, default=0.0,
+                        help="camera azimuth around Z; 40 gives a three-quarter view")
+    parser.add_argument("--distance", type=float, default=2.6,
+                        help="camera distance as a multiple of the bounding radius")
     parser.add_argument("--report", default=None)
     return parser, parser.parse_args(script_args)
 
@@ -45,7 +49,12 @@ def run(args):
     camera_data = bpy.data.cameras.new("PreviewCam")
     camera = bpy.data.objects.new("PreviewCam", camera_data)
     scene.collection.objects.link(camera)
-    camera.location = center + Vector((0, -radius * 2.6, radius * 0.35))  # 模型朝 -Y
+    import math
+    yaw = math.radians(args.yaw_deg)
+    offset = Vector((-math.sin(yaw) * radius * args.distance,
+                     -math.cos(yaw) * radius * args.distance,
+                     radius * 0.35))
+    camera.location = center + offset  # 模型朝 -Y，yaw=0 是正面
     direction = center - camera.location
     camera.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
     scene.camera = camera

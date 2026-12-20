@@ -39,6 +39,7 @@ jobs:
           set -o pipefail
           xcodebuild -project ios/PrincessAR.xcodeproj -scheme PrincessAR \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee xcodebuild-build.log || true
           grep -q "BUILD SUCCEEDED" xcodebuild-build.log
 
@@ -47,8 +48,21 @@ jobs:
           set -o pipefail
           xcodebuild test -project ios/PrincessAR.xcodeproj -scheme PrincessAR \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee xcodebuild-test.log || true
           grep -q "TEST SUCCEEDED" xcodebuild-test.log
+
+      # 一个真的能装进模拟器的 .app：CI 绿只是"逻辑对"，这个包才是可运行产物。
+      - name: Package simulator app
+        if: always()
+        run: |
+          APP=build/Build/Products/Debug-iphonesimulator/PrincessAR.app
+          if [ -d "$APP" ]; then
+            ditto -c -k --sequesterRsrc --keepParent "$APP" PrincessAR-simulator.zip
+            ls -lh PrincessAR-simulator.zip
+          else
+            echo "no app bundle produced"
+          fi
 
       - name: Upload logs
         if: always()
@@ -58,6 +72,14 @@ jobs:
           path: |
             xcodebuild-build.log
             xcodebuild-test.log
+          if-no-files-found: warn
+
+      - name: Upload simulator app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: princessar-simulator-app
+          path: PrincessAR-simulator.zip
           if-no-files-found: warn
 
       - name: Note on acceptance scope

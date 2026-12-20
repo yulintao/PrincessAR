@@ -1,0 +1,128 @@
+//
+//  CarriageMotion.swift
+//  PrincessAR
+//
+//  马车入场的"纯运动学"：把 (阶段, 阶段内进度) 映射成可以直接写进
+//  RealityKit Transform 的一组数值。刻意不 import RealityKit 的实体类型，
+//  因此这一层可以在模拟器里逐帧断言，不需要真机、也不需要 AR 会话。
+//
+//  几何约定（与 `tools/usd_export/make_carriage.py` 一致）：
+//    * 马车在本地坐标里朝 +Y 方向"车头"，车身长轴沿 Y、左右沿 X；
+//    * 车轮是圆柱，盘面法线沿 X，所以"滚动"= 绕本地 X 轴旋转；
+//    * 车门铰链在车身左壁（−X），绕本地 Z 轴负向打开。
+//
+
+import Foundation
+
+/// 一帧马车姿态。所有量都是"相对停车点"的本地量。
+public struct CarriagePose: Equatable, Sendable {
+    /// 相对停车点的位移（米）。X 是驶入方向（负数=还没到），Z 是横向偏移。
+    public var offset: SIMD3<Float>
+    /// 车轮累计转动（弧度），正负无所谓，只用来保持连续。
+    public var wheelSpin: Float
+    /// 车门开合角（弧度），0 = 关，负值 = 打开。
+    public var doorAngle: Float
+    /// 是否已经停稳（车轮不再转）。
+    public var isParked: Bool
+
+    public static let rest = CarriagePose(offset: .zero, wheelSpin: 0, doorAngle: 0, isParked: true)
+}
+
+/// 入场参数。默认值与 `EntranceTimeline` 的阶段时长无关——这里只管"走多远、
+/// 转多少"，时长由状态机决定，两者改动互不影响。
+public struct CarriageGeometry: Equatable, Sendable {
+    /// 从停车点到起始点的行驶距离（米）。
+    public var travelDistance: Float
+    /// 停车时相对公主的横向偏移（米，+X 是公主左侧）。
+    public var parkOffsetX: Float
+    /// 停车点相对公主的纵向偏移（米，−Y 是公主前方）。
+    public var parkOffsetY: Float
+    public var wheelRadius: Float
+    /// 车门全开角度（弧度，取正值，应用时取负）。
+    public var doorOpenAngle: Float
+    /// 公主下车后向前走的距离（米）。
+    public var exitWalkDistance: Float
+
+    public init(travelDistance: Float = 5.0,
+                parkOffsetX: Float = 1.35,
+                parkOffsetY: Float = 0.15,
+                wheelRadius: Float = 0.34,
+                doorOpenAngle: Float = 110 * .pi / 180,
+                exitWalkDistance: Float = 1.10) {
+        self.travelDistance = travelDistance
+        self.parkOffsetX = parkOffsetX
+        self.parkOffsetY = parkOffsetY
+        self.wheelRadius = wheelRadius
+        self.doorOpenAngle = doorOpenAngle
+        self.exitWalkDistance = exitWalkDistance
+    }
+
+    public static let blockout = CarriageGeometry()
+}
+
+public enum CarriageMotion {
+
+    /// 缓出：起步快的部分交给 approach，末段几乎停住，避免"到站硬刹"。
+    static func easeOut(_ t: Float) -> Float {
+        let clamped = min(max(t, 0), 1)
+        return 1 - pow(1 - clamped, 3)
+    }
+
+    /// 行驶进度 0…1 → 已走过距离占全程的比例。
+    /// approach 阶段吃掉 75% 的行程，braking 阶段吃掉剩下 25%：
+    /// 这样靠近观众时速度已经很低，观感是"缓缓停下"而不是"急刹"。
+    public static func travelledFraction(phase: EntrancePhase, progress: Float) -> Float {
+        let p = min(max(progress, 0), 1)
+        switch phase {
+        case .carriageApproaching:
+            return 0.75 * easeOut(p)
+        case .carriageStopping:
+            return 0.75 + 0.25 * easeOut(p)
+        case .doorOpening, .princessExiting, .princessArrived:
+            return 1.0
+        case .waiting, .aborted:
+            return 0.0
+        }
+    }
+
+    /// 车门开合角（应用时取负）。门开完就保持全开；被打断则立刻回到关闭。
+    public static func doorAngle(phase: EntrancePhase, progress: Float,
+                                 geometry: CarriageGeometry) -> Float {
+        let p = min(max(progress, 0), 1)
+        switch phase {
+        case .carriageApproaching, .carriageStopping, .waiting:
+            return 0
+        case .doorOpening:
+            return -geometry.doorOpenAngle * easeOut(p)
+        case .princessExiting, .princessArrived:
+            return -geometry.doorOpenAngle
+        case .aborted:
+            return 0
+        }
+    }
+
+    /// 给定阶段与阶段内进度，算出马车该处于什么姿态。
+    public static func pose(phase: EntrancePhase, progress: Float,
+                            geometry: CarriageGeometry = .blockout) -> CarriagePose {
+        let travelled = travelledFraction(phase: phase, progress: progress)
+        let offset = SIMD3<Float>(-(1 - travelled) * geometry.travelDistance,
+                                  geometry.parkOffsetY,
+                                  geometry.parkOffsetX)
+        // 车轮转角 = 行程 / 半径。倒车（被打断回起点）时同样按时长连续变化。
+        let spin = travelled * geometry.travelDistance / max(geometry.wheelRadius, 0.01)
+        let angle = doorAngle(phase: phase, progress: progress, geometry: geometry)
+        let parked = travelled >= 1.0 && phase != .aborted
+        return CarriagePose(offset: offset, wheelSpin: spin, doorAngle: angle, isParked: parked)
+    }
+
+    /// 公主下车时的位移：从车门位置走回她自己的站位。
+    /// `progress` 是 princessExiting 阶段内的进度；起止都相对她的放置点，
+    /// 所以阶段结束时偏移正好归零，不会留下"公主站歪了"的残差。
+    public static func exitOffset(progress: Float,
+                                  geometry: CarriageGeometry = .blockout) -> SIMD3<Float> {
+        let p = min(max(progress, 0), 1)
+        // 先慢后快再收住，接近人走路起步/收步的节奏。
+        let eased = p * p * (3 - 2 * p)
+        return SIMD3<Float>(-geometry.parkOffsetX * (1 - eased), 0, 0)
+    }
+}

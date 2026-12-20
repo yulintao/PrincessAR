@@ -58,7 +58,7 @@ public final class AudioManager {
     /// 按名字找包内音频。同时试几种扩展名：本项目的音乐是程序合成的 `.wav`，
     /// 而外部素材常见 `.m4a`，写死一种会让"清单有名字、包里放不进去"变成运行时失败。
     public func playMusic(named name: String,
-                          volume: Float = 1.0,
+                          volume: Float? = nil,
                           fileExtensions: [String] = ["m4a", "wav", "mp3", "caf"]) throws {
         var resolved: URL?
         for ext in fileExtensions {
@@ -70,7 +70,7 @@ public final class AudioManager {
         guard let url = resolved else {
             throw AudioError.missingFile(name)
         }
-        try playMusic(url: url, volume: volume)
+        try playMusic(url: url, volume: volume ?? storedVolume)
         currentTrack = name
     }
 
@@ -80,6 +80,7 @@ public final class AudioManager {
         backend.stop()
         try backend.load(url: url)
         backend.setVolume(volume)
+        storedVolume = volume
         guard backend.play() else { throw AudioError.playFailed(url.lastPathComponent) }
         self.backend = backend
         currentTrack = url.lastPathComponent
@@ -98,6 +99,15 @@ public final class AudioManager {
         backend?.stop()
         currentTrack = nil
     }
+
+    /// 运行中调音量（UI 滑杆）。
+    /// 没在播的时候也要记住这个值，否则下一次 `playMusic` 会用默认 1.0 覆盖掉用户的选择。
+    public func setVolume(_ volume: Float) {
+        storedVolume = min(max(volume, 0), 1)
+        backend?.setVolume(storedVolume)
+    }
+
+    public private(set) var storedVolume: Float = 1.0
 
     /// 把音乐时间轴对齐到动画进度（0...1），用于舞蹈循环对拍。
     public func synchronizeAudio(progress: Double, duration: TimeInterval) {

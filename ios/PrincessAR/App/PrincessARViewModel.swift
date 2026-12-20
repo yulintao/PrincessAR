@@ -22,6 +22,12 @@ public final class PrincessARViewModel: ObservableObject {
     @Published public private(set) var detectedPlanes = 0
     @Published public var selectedDanceID: String?
     @Published public private(set) var isMusicEnabled = false
+    /// 0…1，UI 滑杆直接读写；写入时同步给音频后端。
+    @Published public var musicVolume: Float = 1.0 {
+        didSet { audioManager.setVolume(musicVolume) }
+    }
+    /// 马车入场当前阶段（§4.5）。
+    @Published public private(set) var entrancePhase: EntrancePhase = .waiting
 
     public let dances: [Dance]
     public let stateMachine: SceneStateMachine
@@ -33,18 +39,27 @@ public final class PrincessARViewModel: ObservableObject {
     let audioManager: AudioManager
     let princess: PrincessController
     let arbiter = GestureArbiter()
+    let entranceMachine: CarriageEntranceStateMachine
+    let carriage: CarriageController
 
     private weak var arView: ARView?
     private var activeGesture: GestureIntent?
+    private var entranceTimer: Timer?
+    private var princessHomePosition: SIMD3<Float> = .zero
+    private var isCarriageLoaded = false
 
     public init(stateMachine: SceneStateMachine = SceneStateMachine(),
                 sessionController: ARSessionController = ARSessionController(),
                 sceneManager: ARSceneManager = ARSceneManager(),
-                dances: [Dance]? = nil) {
+                dances: [Dance]? = nil,
+                entranceTimeline: EntranceTimeline = EntranceTimeline(),
+                carriageGeometry: CarriageGeometry = .blockout) {
         self.stateMachine = stateMachine
         self.sessionController = sessionController
         self.sceneManager = sceneManager
         self.placementManager = ARPlacementManager(sceneManager: sceneManager)
+        self.entranceMachine = CarriageEntranceStateMachine(timeline: entranceTimeline)
+        self.carriage = CarriageController(geometry: carriageGeometry)
 
         let resolvedDances = dances ?? ((try? DanceCatalog.bundled().dances) ?? [])
         self.dances = resolvedDances
@@ -82,6 +97,13 @@ public final class PrincessARViewModel: ObservableObject {
                 default:
                     break
                 }
+            }
+        }
+        entranceMachine.addObserver { [weak self] transition in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.entrancePhase = transition.to
+                self.applyEntranceSideEffects(for: transition.to)
             }
         }
     }
@@ -245,7 +267,139 @@ public final class PrincessARViewModel: ObservableObject {
 
     public func toggleMusic() {
         isMusicEnabled.toggle()
-        if !isMusicEnabled { audioManager.stopMusic() }
+        if !isMusicEnabled {
+            audioManager.stopMusic()
+            return
+        }
+        // 重新开启时，如果正在跳舞就把伴奏接回来，否则只是个不响的开关。
+        if stateMachine.state == .dancing,
+           let dance = dances.first(where: { $0.id == selectedDanceID }),
+           let music = dance.musicName {
+            try? audioManager.playMusic(named: music, volume: musicVolume)
+        }
+    }
+
+    // MARK: - 马车入场（§4.5）
+
+    /// 只有公主已经放置好、并且入场没在跑的时候才能触发。
+    public var canStartEntrance: Bool {
+        stateMachine.state == .idle && !entranceMachine.isRunning
+    }
+
+    /// 启动入场：装载马车 → 状态机进入 .entering → 起 30 Hz 驱动。
+    /// 资源缺失时明确报错并回落到 .idle，而不是"点了没反应"。
+    public func startEntrance() {
+        guard canStartEntrance, let princessEntity = princess.entity else { return }
+
+        if !isCarriageLoaded {
+            do {
+                let carriageRoot = try carriage.load()
+                carriageRoot.isEnabled = false
+                sceneManager.attach(carriageRoot)
+                isCarriageLoaded = true
+            } catch {
+                statusMessage = "马车资源不可用：\(error)"
+                stateMachine.fail("马车装载失败：\(error)")
+                return
+            }
+        }
+        // 入场可重来：上一次演完/被打断后先回 waiting。
+        _ = entranceMachine.reset()
+        guard entranceMachine.start() else { return }
+
+        princessHomePosition = princessEntity.position
+        carriage.setHidden(false)
+        if !stateMachine.transition(to: .entering, reason: "carriage entrance start") {
+            entranceMachine.abort(reason: "scene state refused")
+            carriage.setHidden(true)
+            return
+        }
+        startEntranceTimer()
+    }
+
+    /// 中途打断（重置、报错、切后台）。
+    public func abortEntrance(reason: String = "user abort") {
+        guard entranceMachine.isRunning || entrancePhase == .princessArrived else { return }
+        stopEntranceTimer()
+        _ = entranceMachine.abort(reason: reason)
+        carriage.setHidden(true)
+        if let entity = princess.entity { entity.position = princessHomePosition }
+        _ = try? princess.playIdle()
+        if stateMachine.state == .entering {
+            stateMachine.transition(to: .idle, reason: "entrance aborted")
+        }
+    }
+
+    private func startEntranceTimer() {
+        stopEntranceTimer()
+        let fps: Double = 30
+        let step = 1.0 / fps
+        let timer = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.tickEntrance(delta: step)
+            }
+        }
+        entranceTimer = timer
+    }
+
+    private func stopEntranceTimer() {
+        entranceTimer?.invalidate()
+        entranceTimer = nil
+    }
+
+    /// 一帧：推进状态机 → 写马车姿态 → 写公主位置。
+    func tickEntrance(delta: TimeInterval) {
+        guard entranceMachine.isRunning else {
+            stopEntranceTimer()
+            return
+        }
+        entranceMachine.advance(by: delta)
+        let phase = entranceMachine.phase
+        let duration = entranceMachine.timeline.duration(of: phase)
+        let progress: Float = duration > 0
+            ? Float(min(max(entranceMachine.elapsedInPhase / duration, 0), 1))
+            : 1
+        let pose = CarriageMotion.pose(phase: phase, progress: progress,
+                                       geometry: carriage.geometry)
+        carriage.apply(pose, origin: princessHomePosition)
+
+        if let entity = princess.entity {
+            switch phase {
+            case .princessExiting:
+                entity.position = princessHomePosition
+                    + CarriageMotion.exitOffset(progress: progress, geometry: carriage.geometry)
+            default:
+                entity.position = princessHomePosition
+            }
+        }
+        if phase == .princessArrived {
+            finishEntrance()
+        }
+    }
+
+    private func applyEntranceSideEffects(for phase: EntrancePhase) {
+        switch phase {
+        case .doorOpening, .princessExiting:
+            // 出门前先把待机换成走路，避免"滑步下车"。
+            _ = try? princess.playWalk()
+        case .princessArrived:
+            finishEntrance()
+        case .aborted:
+            _ = try? princess.playIdle()
+        default:
+            break
+        }
+    }
+
+    private func finishEntrance() {
+        stopEntranceTimer()
+        if let entity = princess.entity {
+            entity.position = princessHomePosition
+        }
+        _ = try? princess.playIdle()
+        if stateMachine.state == .entering {
+            stateMachine.transition(to: .idle, reason: "princess arrived")
+        }
     }
 
     public func dismissError() {
@@ -255,6 +409,12 @@ public final class PrincessARViewModel: ObservableObject {
     // MARK: - 重置
 
     public func resetScene() {
+        stopEntranceTimer()
+        if entranceMachine.isRunning || entrancePhase != .waiting {
+            _ = entranceMachine.abort(reason: "scene reset")
+        }
+        carriage.unload()
+        isCarriageLoaded = false
         princess.unloadModel()
         isPrincessLoaded = false
         placementManager.resetPlaneCount()
