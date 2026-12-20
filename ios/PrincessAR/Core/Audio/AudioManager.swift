@@ -55,10 +55,19 @@ public final class AudioManager {
         AudioManager(bundle: bundle) { AVPlayerAdapter() }
     }
 
+    /// 按名字找包内音频。同时试几种扩展名：本项目的音乐是程序合成的 `.wav`，
+    /// 而外部素材常见 `.m4a`，写死一种会让"清单有名字、包里放不进去"变成运行时失败。
     public func playMusic(named name: String,
                           volume: Float = 1.0,
-                          fileExtension: String = "m4a") throws {
-        guard let url = bundle.url(forResource: name, withExtension: fileExtension) else {
+                          fileExtensions: [String] = ["m4a", "wav", "mp3", "caf"]) throws {
+        var resolved: URL?
+        for ext in fileExtensions {
+            if let url = bundle.url(forResource: name, withExtension: ext) {
+                resolved = url
+                break
+            }
+        }
+        guard let url = resolved else {
             throw AudioError.missingFile(name)
         }
         try playMusic(url: url, volume: volume)

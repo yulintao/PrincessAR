@@ -10,7 +10,10 @@ import Foundation
 
 /// 动作资源描述（与 USDZ 文件名一一对应，模型与动画分离管理）。
 public struct AnimationClip: Equatable, Sendable {
+    /// 动作在本 App 里的名字（UI / 状态机用它，比如 "idle"、"walk"）。
     public let name: String
+    /// 播放令牌：交给 RealityKit 层解析。
+    /// 普通名字 = 烘焙在模型 USDZ 里的动画；`file:<资源名>` = 单独的动作用 USDZ。
     public let assetName: String
     public let loops: Bool
     public let duration: TimeInterval
@@ -20,6 +23,11 @@ public struct AnimationClip: Equatable, Sendable {
         self.assetName = assetName
         self.loops = loops
         self.duration = duration
+    }
+
+    /// 是否来自单独的动作用 USDZ（而不是模型自带的那一条）。
+    public var isExternalResource: Bool {
+        assetName.hasPrefix("file:")
     }
 }
 

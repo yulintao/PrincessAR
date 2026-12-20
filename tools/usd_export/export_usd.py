@@ -69,6 +69,11 @@ def parse_args():
     # outweighs the skeleton in a USDZ. AR MVP does not drive them, so they are
     # opt-in.
     parser.add_argument("--shape-keys", action="store_true")
+    # Animation-only export: keeps the skeleton + SkelAnimation, drops every
+    # mesh. Used for the Idle/Walk clips that ship beside the model file, since
+    # Blender writes exactly one animation per object and RealityKit cannot
+    # reliably tell a clip's name inside a multi-clip file.
+    parser.add_argument("--animation-only", action="store_true")
     return parser, parser.parse_args(script_args)
 
 
@@ -136,8 +141,19 @@ def run(args):
             (scene.frame_end - scene.frame_start + 1) / scene.render.fps, 3))
 
     meshes = mmd_env.mesh_objects()
+    if args.animation_only:
+        # Delete the meshes *before* exporting. Hiding them is not enough: the
+        # exporter walks the whole scene graph and would still emit skinned
+        # mesh prims that reference geometry we do not want in this file.
+        report.metric("meshes_removed_for_animation_only", [m.name for m in meshes])
+        for obj in meshes:
+            bpy.data.objects.remove(obj, do_unlink=True)
+        meshes = []
+        report.check("animation_only_has_armature",
+                     any(o.type == "ARMATURE" for o in bpy.data.objects),
+                     severity="error")
     report.check("meshes_in_scene", len(meshes) > 0, {"count": len(meshes)},
-                 severity="error")
+                 severity="warning" if args.animation_only else "error")
 
     # Pre-flight: a layered action whose slot is not bound evaluates as the
     # rest pose, and the exporter then writes an empty SkelAnimation while
@@ -171,6 +187,8 @@ def run(args):
     applied, unresolved, available = filtered_options(bpy.ops.wm.usd_export)
     if args.only_deform_bones and "only_deform_bones" in applied:
         applied["only_deform_bones"] = True
+    if args.animation_only and "export_meshes" in applied:
+        applied["export_meshes"] = False
     if args.shape_keys and "export_shapekeys" in applied:
         applied["export_shapekeys"] = True
     if args.frame_step > 1:

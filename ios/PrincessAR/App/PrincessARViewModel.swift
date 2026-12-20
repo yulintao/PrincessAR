@@ -56,7 +56,7 @@ public final class PrincessARViewModel: ObservableObject {
             stopHook: { assetName in animator.stop(assetName: assetName) }
         )
         self.audioManager = AudioManager.live()
-        self.princess = PrincessController(modelName: "PrincessAnastasia",
+        self.princess = PrincessController(modelName: PrincessAssets.modelName,
                                            animationManager: animationManager,
                                            animator: animator)
 
@@ -131,16 +131,17 @@ public final class PrincessARViewModel: ObservableObject {
     }
 
     private func registerBuiltInClips() {
-        // 内建动作：idle = 停止播放，回到模型自身静止姿态（真人公主模型里没有
-        // 单独的 idle 动画，assetName 为空表示"回到 rest pose"）；walk 留给 P3。
+        // 内建动作走独立的动作 USDZ（模型与动画分离，PROJECT_SPEC §4.2）：
+        // idle 是 2 s 的呼吸循环，walk 是 1 s 的步态循环，都由
+        // tools/motion_conversion/make_procedural_motions.py 生成。
         animationManager.register(AnimationClip(name: "idle",
-                                                assetName: "",
+                                                assetName: "file:\(PrincessAssets.idleClip)",
                                                 loops: true,
-                                                duration: 0))
+                                                duration: PrincessAssets.idleDuration))
         animationManager.register(AnimationClip(name: "walk",
-                                                assetName: "",
+                                                assetName: "file:\(PrincessAssets.walkClip)",
                                                 loops: true,
-                                                duration: 0))
+                                                duration: PrincessAssets.walkDuration))
         for dance in dances {
             animationManager.register(AnimationClip(name: dance.id,
                                                     assetName: dance.motionName,
@@ -148,6 +149,12 @@ public final class PrincessARViewModel: ObservableObject {
                                                     duration: dance.duration))
         }
         selectedDanceID = dances.first?.id
+
+        // 预装载动作文件：第一次切 idle 就在 AR 画面里 Entity.load 会掉帧。
+        let missing = princess.preloadExternalClips()
+        if !missing.isEmpty {
+            statusMessage = "动作资源缺失：\(missing.joined(separator: ", "))"
+        }
     }
 
     public func pause() {

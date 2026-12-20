@@ -20,8 +20,8 @@ import XCTest
 
 final class PrincessAssetTests: XCTestCase {
 
-    /// 包内资源名必须与 `PrincessARViewModel` 里的 modelName 一致。
-    private let modelName = "PrincessAnastasia"
+    /// 包内资源名必须与 `PrincessAssets` 里的定义一致。
+    private let modelName = PrincessAssets.modelName
 
     /// iOS 17 可用的同步装载；装载失败时让测试 skip 并写清原因，
     /// 而不是抛一个看不出是"缺资源"还是"资源坏了"的错误。
@@ -59,5 +59,58 @@ final class PrincessAssetTests: XCTestCase {
         let height = bounds.max.y - bounds.min.y
         XCTAssertGreaterThan(height, 1.3, "公主高度 \(height) m 太小，缩放系数可能不对")
         XCTAssertLessThan(height, 2.0, "公主高度 \(height) m 太大，缩放系数可能不对")
+    }
+
+    /// 节拍动作文件（idle / walk）必须能被装载并带上动画。
+    /// 这两个文件没有网格，只有骨骼 + 一条动画：能读到动画就说明
+    /// "模型与动画分离"这条路在 RealityKit 侧至少是可解析的。
+    func testExternalClipFilesCarryAnimations() throws {
+        for name in PrincessAssets.externalClips {
+            let entity: Entity
+            do {
+                entity = try Entity.load(named: name, in: .main)
+            } catch {
+                throw XCTSkip("\(name).usdz 不在当前 bundle 中：\(error)")
+            }
+            XCTAssertFalse(entity.availableAnimations.isEmpty,
+                           "\(name).usdz 里没有动画，烘焙失败")
+            XCTAssertFalse(entity.children.isEmpty,
+                           "\(name).usdz 里没有骨骼层级，动画无处可绑")
+
+            let controller = entity.playAnimation(entity.availableAnimations[0])
+            controller.stop()
+        }
+    }
+
+    /// 动作文件与模型的骨骼节点路径必须一致——RealityKit 是按节点名绑定动画的，
+    /// 名字对不上就等于"播了但什么都不动"，而这种失败在真机上不报错。
+    /// 离线把两边的节点名逐一比对，是模拟器唯一能做的等价校验。
+    func testExternalClipSkeletonMatchesModel() throws {
+        let model = try loadPrincess()
+        let modelNodes = Self.nodeNames(of: model)
+        XCTAssertGreaterThan(modelNodes.count, 100, "模型骨骼节点太少：\(modelNodes.count)")
+
+        for name in PrincessAssets.externalClips {
+            let clip: Entity
+            do {
+                clip = try Entity.load(named: name, in: .main)
+            } catch {
+                throw XCTSkip("\(name).usdz 不在当前 bundle 中：\(error)")
+            }
+            let clipNodes = Self.nodeNames(of: clip)
+            let missing = modelNodes.subtracting(clipNodes)
+            XCTAssertTrue(missing.isEmpty,
+                          "\(name) 缺少 \(missing.count) 个模型节点，动画无法绑定：\(missing.prefix(5))")
+        }
+    }
+
+    private static func nodeNames(of entity: Entity) -> Set<String> {
+        var names: Set<String> = []
+        func walk(_ node: Entity) {
+            if !node.name.isEmpty { names.insert(node.name) }
+            for child in node.children { walk(child) }
+        }
+        walk(entity)
+        return names
     }
 }

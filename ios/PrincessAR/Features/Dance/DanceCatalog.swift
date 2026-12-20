@@ -72,13 +72,14 @@ public struct DanceCatalog {
 
     /// MVP 内置清单。`motionName` 必须能在包里找到对应资源，否则播放时会报 unknownClip。
     /// 只列出真正烘焙进 `PrincessAnastasia.usdz` 的动作：清单里多一条没有资源的
-    /// 舞蹈，等于给用户一个"点了没反应"的按钮。
+    /// 舞蹈，等于给用户一个"点了没反应"的按钮。音乐同理，`musicName` 为 nil 时
+    /// UI 的音乐开关不会被点亮。
     public static func bundled() throws -> DanceCatalog {
         try DanceCatalog(dances: [
             Dance(id: "helltaker_like_1",
                   title: "Helltaker 风格舞蹈",
                   motionName: "Helltaker_like_dance_1min_1",
-                  musicName: nil,
+                  musicName: PrincessAssets.danceMusic,
                   duration: 60.0,
                   loops: false),
         ])

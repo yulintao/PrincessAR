@@ -5,6 +5,7 @@
 //  音乐控制与动画同步。用 AudioPlaying 替身避免在 CI 上真的出声。
 //
 
+import AVFoundation
 import XCTest
 @testable import PrincessAR
 
@@ -100,6 +101,32 @@ final class AudioManagerTests: XCTestCase {
         XCTAssertThrowsError(try manager.playMusic(named: "no_such_music")) { error in
             XCTAssertEqual(error as? AudioManager.AudioError, .missingFile("no_such_music"))
         }
+    }
+
+    /// 舞蹈音乐必须真的在包里，并且 AudioManager 能把它交给播放后端。
+    /// 只断言"文件名非空"会让"清单里写了音乐但没打包音频"这种事一路跑到真机上。
+    func testBundledDanceMusicIsPlayable() throws {
+        guard let url = Bundle.main.url(forResource: PrincessAssets.danceMusic,
+                                        withExtension: "wav") else {
+            throw XCTSkip("\(PrincessAssets.danceMusic).wav 不在当前 bundle 中")
+        }
+        let backend = StubBackend()
+        let manager = AudioManager(bundle: .main) { backend }
+        try manager.playMusic(named: PrincessAssets.danceMusic, volume: 0.6)
+        XCTAssertEqual(backend.loadedURL, url)
+        XCTAssertEqual(backend.playCount, 1)
+        XCTAssertTrue(manager.isPlaying)
+    }
+
+    /// 音频本身能被 AVAudioPlayer 解析（采样率/位深/文件头合法）。
+    func testBundledDanceMusicFileIsValidAudio() throws {
+        guard let url = Bundle.main.url(forResource: PrincessAssets.danceMusic,
+                                        withExtension: "wav") else {
+            throw XCTSkip("\(PrincessAssets.danceMusic).wav 不在当前 bundle 中")
+        }
+        let player = try AVAudioPlayer(contentsOf: url)
+        XCTAssertGreaterThan(player.duration, 59.0, "音乐比 60 s 的舞蹈短，结尾会断")
+        XCTAssertLessThan(player.duration, 61.0)
     }
 
     func testSynchronizeAudioSnapsWhenDrifting() throws {

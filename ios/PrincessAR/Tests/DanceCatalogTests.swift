@@ -17,6 +17,8 @@ final class DanceCatalogTests: XCTestCase {
         XCTAssertEqual(catalog.dances.count, 1)
         XCTAssertEqual(catalog.dances.first?.id, "helltaker_like_1")
         XCTAssertEqual(catalog.dances.first?.motionName, "Helltaker_like_dance_1min_1")
+        // 音乐必须与实际打包的音频同名，否则点了舞蹈只有动作没有声音。
+        XCTAssertEqual(catalog.dances.first?.musicName, PrincessAssets.danceMusic)
         XCTAssertNotNil(catalog.dance(id: "helltaker_like_1"))
         XCTAssertNil(catalog.dance(id: "missing"))
     }

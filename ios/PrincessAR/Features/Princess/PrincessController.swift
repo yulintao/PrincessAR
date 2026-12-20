@@ -74,6 +74,12 @@ public final class PrincessController {
         animator.entity = nil
     }
 
+    /// 预装载独立的动作 USDZ（idle / walk）。返回装载失败的资源名，空表示全部就绪。
+    @discardableResult
+    public func preloadExternalClips() -> [String] {
+        animator.preloadExternalClips(named: PrincessAssets.externalClips)
+    }
+
     // MARK: - 动作
 
     @discardableResult

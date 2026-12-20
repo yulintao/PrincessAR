@@ -39,10 +39,18 @@ def parse_args():
                         action="store_false")
     parser.add_argument("--min-triangles", type=int, default=1)
     parser.add_argument("--expected-frames", type=int, default=0)
+    # An animation-only package has a skeleton but no meshes, so the geometry
+    # gates have to relax. It must instead prove it can bind to the model: the
+    # joint paths have to match the reference USDZ exactly, otherwise RealityKit
+    # would have nothing to drive.
+    parser.add_argument("--animation-only", action="store_true")
+    parser.add_argument("--joints-from", default=None,
+                        help="reference model USDZ whose joint paths must match")
     return parser, parser.parse_args(script_args)
 
 
-def validate(path, expect_skeleton, min_triangles, expected_frames):
+def validate(path, expect_skeleton, min_triangles, expected_frames,
+             animation_only=False, joints_from=None):
     from pxr import Usd, UsdGeom, UsdSkel, UsdShade
 
     report = Report(stage="usd_validate", inputs={"usdz": os.path.abspath(path)},
@@ -75,10 +83,12 @@ def validate(path, expect_skeleton, min_triangles, expected_frames):
     report.metric("mesh_prim_count", len(mesh_prims))
     report.metric("total_points", total_points)
     report.metric("total_triangles", total_tris)
+    geometry_severity = "warn" if animation_only else "error"
     report.check("meshes_present", len(mesh_prims) > 0, {"count": len(mesh_prims)},
-                 severity="error")
+                 severity=geometry_severity)
     report.check("triangles_above_minimum", total_tris >= min_triangles,
-                 {"triangles": total_tris, "minimum": min_triangles}, severity="error")
+                 {"triangles": total_tris, "minimum": min_triangles},
+                 severity=geometry_severity)
 
     skeletons = [p for p in stage.Traverse() if p.IsA(UsdSkel.Skeleton)]
     skel_roots = [p for p in stage.Traverse() if p.IsA(UsdSkel.Root)]
@@ -136,6 +146,40 @@ def validate(path, expect_skeleton, min_triangles, expected_frames):
         report.check("frame_span_matches", abs(span - expected_frames) <= 2,
                      {"usd_frames": span, "expected": expected_frames}, severity="warn")
 
+    # ---- binding contract (animation-only packages) -----------------------
+    if joints_from:
+        def joint_paths(usdz_path):
+            ref = Usd.Stage.Open(usdz_path)
+            if ref is None:
+                return None
+            found = []
+            for prim in ref.Traverse():
+                if prim.IsA(UsdSkel.Skeleton):
+                    found = list(UsdSkel.Skeleton(prim).GetJointsAttr().Get() or [])
+                    break
+            return found
+
+        model_joints = joint_paths(joints_from)
+        anim_joints = []
+        for prim in skeletons:
+            anim_joints = list(UsdSkel.Skeleton(prim).GetJointsAttr().Get() or [])
+            break
+        report.metric("joints_from", os.path.abspath(joints_from))
+        report.metric("model_joint_count", len(model_joints or []))
+        report.metric("anim_joint_count", len(anim_joints))
+        if model_joints is None:
+            report.check("joints_reference_readable", False, joints_from, severity="error")
+        else:
+            same_order = [str(j) for j in anim_joints] == [str(j) for j in model_joints]
+            only_anim = sorted(set(map(str, anim_joints)) - set(map(str, model_joints)))[:5]
+            only_model = sorted(set(map(str, model_joints)) - set(map(str, anim_joints)))[:5]
+            report.check("joint_paths_match_model", same_order,
+                         {"same_order": same_order, "only_in_anim": only_anim,
+                          "only_in_model": only_model,
+                          "hint": "RealityKit binds an AnimationResource by joint path; a "
+                                  "mismatch means the clip silently drives nothing"},
+                         severity="error")
+
     # ---- materials -------------------------------------------------------
     materials = [p for p in stage.Traverse() if p.IsA(UsdShade.Material)]
     bound = 0
@@ -159,7 +203,8 @@ def run(args):
     report_path = args.report
     try:
         report = validate(args.usdz, args.expect_skeleton, args.min_triangles,
-                         args.expected_frames)
+                         args.expected_frames, animation_only=args.animation_only,
+                         joints_from=args.joints_from)
     except Exception as exc:  # noqa: BLE001
         fallback = Report(stage="usd_validate", inputs={"usdz": args.usdz})
         fallback.check("validator_ran", False, repr(exc), severity="error")
