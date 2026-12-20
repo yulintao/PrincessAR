@@ -465,3 +465,43 @@ CI 的 `ios-build` 现在会额外产出一个**模拟器 .app 包**（artifact 
 1. 马是**积木画质**：三节腿、没有关节、没有蹄子着地滚动，细看仍是方块；比"没有马"强，离"美术级"还远。
 2. 只有小跑一种步态，没有慢走/受惊抬头；马车停稳后马是静态站立，没有"喷气/甩头"这类小动作。
 3. 真机 AR 仍未验收（见轮次 8 的口径）。
+
+---
+
+## 轮次 10（2026-12-20）：音乐淡入淡出 + 真机安装路径写清楚
+
+### §4.6 的最后一块：淡入淡出
+
+`ios/PrincessAR/Core/Audio/AudioFade.swift`（纯函数）：
+
+- `curve(p)` 用 **smoothstep** 而不是线性——线性在两端听感上是突然开始 / 突然断，smoothstep 在 0 和 1 处斜率为 0，耳朵听到的才是真正的渐起渐落；
+- `volume(from:to:progress:)` 一条曲线同时服务淡入与淡出，越界进度夹紧，不会出现负音量。
+
+`AudioManager` 的兑现逻辑：
+
+- `playMusic` 多了一个 `fadeIn`（默认 0.6 s）：后端先以 0 音量起播再淡上去。AR 里突然蹦出满音量伴奏很吓人。
+- `fadeOutAndStop`：淡到 0 才真正 `stop()`。**淡出没完成前不许停后端**，否则就是啪一声断（这条有测试锁）。
+- `setVolume`（滑杆）**主动取消**正在跑的淡变：拖动是直接改，每帧都在改，再叠一层淡变只会迟钝，而且会把用户的拖动拽回去。
+- 淡变没有用 `CADisplayLink` 或 SwiftUI 动画，而是自己一个 30 Hz `Timer` + `advanceFade(by:)`，并且 **`drivesFadesWithTimer` 可以在测试里关掉**——CI 上 XCTest 的 RunLoop 不会自己转，靠计时器的测试必然不稳，所以测试用手推虚拟时间断言。
+
+`stopDance()` 与关闭音乐都改成淡出；起播与重开音乐走淡入。
+
+### 真机安装写进 `docs/deployment.md`
+
+之前 CI 只能出模拟器包这件事只写在 `progress.md` 的遗留里，容易被当成再等等就有了。这一轮补了 §4.1 / §5：
+
+- CI 产物是 `arm64-apple-ios17.0-simulator`，**结构上装不了真机**；仓库没有任何签名 secret，全程 `CODE_SIGNING_ALLOWED=NO`。
+- 真机唯一路径：Mac 上 `xcodegen generate` → Xcode 打开工程 → 自动签名 + 自己的 Apple ID（免费账号够，证书 7 天）→ 选自己的 iPhone → Run。
+- 附了一份真机验收清单（平面检测、比例、手势、入场观感、HUD 遮挡、淡入手感），并写明没在真机上测过之前对账表只能写 🟡。
+
+### 验证
+
+- 本地 pytest：45 passed。
+- CI run `50632420764`：`Executed 96 tests, with 1 test skipped and 0 failures`，BUILD SUCCEEDED + TEST SUCCEEDED；模拟器包 13,936,957 B。
+- 新增 5 条测试：`AudioFadeTests` 2 条（曲线两端 / 单调 / 中点 / 越界夹紧）、`AudioManagerTests` 3 条（淡入从静音起、淡出完成前不停后端、滑杆取消淡变）。
+
+### 仍然不算完整
+
+1. 淡入淡出的**手感**只在断言层面验证过（数字对），没在真机上用耳朵听过。
+2. 真机 AR 仍未验收；模拟器包不是 `.ipa`。
+3. 马车与马是积木画质。

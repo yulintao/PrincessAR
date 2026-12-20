@@ -43,8 +43,45 @@ Copy-Item assets\export\princess.usdz ios\PrincessAR\Resources\ -Force
 
 - 触发：push 到 `main` 且改动 `ios/**`，或手动
 - runner：`macos-latest`
-- 步骤：`xcodebuild -version` → 若存在 `ios/PrincessAR.xcodeproj` 则编译 + `xcodebuild test`；不存在时**明确输出"iOS project not generated yet (P2)"并成功退出**，不伪造构建成功
-- 签名：使用 `secrets.BUILD_CERT_P12` / `secrets.PROVISION_PROFILE`，缺失时只做 unsigned 编译
+- 步骤：`xcodebuild -version` → `xcodegen generate` → `xcodebuild build`（`-derivedDataPath build`）→ `xcodebuild test` → 打包模拟器 `.app` → 上传 artifact
+- 判定：日志里的 `BUILD SUCCEEDED` / `TEST SUCCEEDED` 用 `grep -q` 检查，**不靠退出码猜**
+- 产物：
+  - `princessar-xcode-logs`：`xcodebuild-build.log`、`xcodebuild-test.log`
+  - `princessar-simulator-app`：`PrincessAR-simulator.zip`（约 13.9 MB）
+- 签名：**当前没有任何签名 secret**，全程 `CODE_SIGNING_ALLOWED=NO`。所以 CI 只能产出"模拟器可装"的 `.app`，装不了真机——这是事实，不是待办。
+
+## 4.1 拿到 CI 的模拟器包并运行
+
+```bash
+gh run download <run-id> -n princessar-simulator-app -D dist
+unzip dist/PrincessAR-simulator.zip            # -> PrincessAR.app
+xcrun simctl boot "iPhone 16"
+xcrun simctl install booted PrincessAR.app
+xcrun simctl launch booted com.princessar.app
+```
+
+模拟器里 `ARWorldTrackingConfiguration.isSupported == false`，App 会走"AR 不可用"的兜底分支并弹提示——设计内行为，不是崩溃。要在模拟器里看 AR，只能自己注入一段视频流喂给 `ARWorldTrackingConfiguration`，本项目**没做**这个假 AR；预渲染视频当 AR 是明令禁止的。
+
+## 5. 真机安装（只能在有 Xcode 的 Mac 上做）
+
+CI 的 `.app` 是模拟器架构（`arm64-apple-ios17.0-simulator`），**不能**装 iPhone。想在真机上看，只有下面这条路：
+
+1. 在 Mac 上 `brew install xcodegen`，克隆仓库，`cd ios && xcodegen generate`
+2. 用 Xcode 打开 `ios/PrincessAR.xcodeproj`
+3. `PrincessAR` target → Signing & Capabilities → 勾 Automatically manage signing → Team 选自己的 Apple ID（免费账号够用，证书 7 天有效）
+4. 选中自己的 iPhone（需信任该 Mac 的开发者证书：设置 → 通用 → VPN与设备管理）
+5. Run。第一次会要点"允许访问相机"
+6. 想给别人装：改用 `./scripts/ios_test.sh device` 后从 Xcode 导出 `.ipa`（需要付费开发者账号，免费账号不能分发）
+
+**验收清单**（真机必须逐条实测，不能用模拟器结果代替）：
+- 平面检测：扫桌面能不能出网格，放置后是否有明显漂移
+- 比例：公主相对真实桌面是否是 1.6 m 的观感（`placementScale`）
+- 手势：单指旋转、双指缩放不打架（`GestureArbiter`）
+- 入场：马车从远处驶入、减速、停车、开门、公主下车、走到位；马腿是否跟车轮同节奏
+- HUD 遮挡：底部按钮组是否压到公主本体
+- 音频：淡入是否"渐起"而不是"啪"一下；拖动滑杆是否即时生效
+
+这些条目在真机上没测过之前，`docs/reference_alignment.md` 里对应的行只能写 🟡，不许写 ✅。
 
 ## 5. 签名与发布（P5）
 
