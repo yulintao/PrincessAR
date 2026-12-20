@@ -96,32 +96,47 @@ def resample_action(armature, old_fps, new_fps, scene):
     return moved
 
 
-def _keep_smallest_mesh(meshes):
-    """Delete every mesh but the smallest *skinned* one (animation-only export).
+def _replace_with_stub_mesh(meshes, arm):
+    """Swap the character geometry for one 2-triangle skinned stub.
 
-    A rigid accessory parented to a bone is not enough: Blender only writes
-    ``UsdSkelRoot`` when a mesh is actually deformed by the armature, and without
-    a SkelRoot RealityKit instantiates no skeleton — the package then reports
-    zero available animations (measured against a mesh-less export).
+    Two hard requirements were measured the expensive way:
+
+    * deleting every mesh makes Blender skip ``UsdSkelRoot``, and RealityKit then
+      reports **zero** available animations;
+    * keeping a mesh whose geometry was not exported (``export_meshes=False``)
+      produces the same result — the SkelRoot is there but no skinned primitive
+      exists, so no skeleton is instantiated.
+
+    A stub that is really skinned to one deform bone satisfies both while costing
+    a few KB instead of megabytes: the skeleton gets instantiated, the animation
+    becomes playable, and nothing visible is drawn.
     """
     import bpy
 
-    def is_skinned(obj):
-        return any(mod.type == "ARMATURE" for mod in obj.modifiers) \
-            and len(obj.data.vertices) > 0
-
-    candidates = [obj for obj in meshes if is_skinned(obj)]
-    if not candidates:
-        return None, []
-    ranked = sorted(candidates, key=lambda m: len(m.data.vertices))
-    kept = ranked[0]
-    removed = []
-    for obj in meshes:
-        if obj.name == kept.name:
-            continue
-        removed.append(obj.name)
+    for obj in list(meshes):
         bpy.data.objects.remove(obj, do_unlink=True)
-    return kept.name, removed
+
+    bone_name = None
+    for candidate in ("センター", "腰", "上半身"):
+        if candidate in arm.data.bones:
+            bone_name = candidate
+            break
+    if bone_name is None:
+        deform = [b.name for b in arm.data.bones if b.use_deform]
+        bone_name = deform[0] if deform else arm.data.bones[0].name
+
+    mesh = bpy.data.meshes.new("PrincessAR_ClipStub")
+    mesh.from_pydata([(0, 0, 0), (0.01, 0, 0), (0.01, 0, 0.01), (0, 0, 0.01)],
+                     [], [(0, 1, 2, 3)])
+    mesh.update()
+    stub = bpy.data.objects.new("PrincessAR_ClipStub", mesh)
+    for collection in arm.users_collection or [bpy.context.scene.collection]:
+        collection.objects.link(stub)
+    stub.vertex_groups.new(name=bone_name).add([0, 1, 2, 3], 1.0, "REPLACE")
+    stub.parent = arm
+    modifier = stub.modifiers.new("Armature", "ARMATURE")
+    modifier.object = arm
+    return stub.name, bone_name
 
 
 def filtered_options(operator):
@@ -169,18 +184,14 @@ def run(args):
 
     meshes = mmd_env.mesh_objects()
     if args.animation_only:
-        # Keep exactly one (the smallest) skinned mesh. Deleting every mesh loses
-        # the SkelRoot: Blender only writes UsdSkelRoot when a skinned mesh is
-        # present, and RealityKit refuses a package without one — measured,
-        # `availableAnimations` came back empty on a mesh-less file. One tiny
-        # mesh costs a few hundred KB and keeps the skeleton playable.
-        kept, removed = _keep_smallest_mesh(meshes)
-        report.metric("animation_only_kept_mesh", kept)
-        report.metric("animation_only_removed_meshes", removed)
-        meshes = mmd_env.mesh_objects()
-        report.check("animation_only_has_armature",
-                     any(o.type == "ARMATURE" for o in bpy.data.objects),
+        armatures_all = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+        report.check("animation_only_has_armature", bool(armatures_all),
                      severity="error")
+        stub, stub_bone = _replace_with_stub_mesh(meshes, armatures_all[0])
+        report.metric("animation_only_stub_mesh", stub)
+        report.metric("animation_only_stub_bone", stub_bone)
+        report.metric("animation_only_removed_meshes", len(meshes))
+        meshes = mmd_env.mesh_objects()
     report.check("meshes_in_scene", len(meshes) > 0, {"count": len(meshes)},
                  severity="warning" if args.animation_only else "error")
 
@@ -216,8 +227,8 @@ def run(args):
     applied, unresolved, available = filtered_options(bpy.ops.wm.usd_export)
     if args.only_deform_bones and "only_deform_bones" in applied:
         applied["only_deform_bones"] = True
-    if args.animation_only and "export_meshes" in applied:
-        applied["export_meshes"] = False
+    # animation-only still exports meshes: that stub is what makes Blender write
+    # UsdSkelRoot and lets RealityKit instantiate the skeleton.
     if args.shape_keys and "export_shapekeys" in applied:
         applied["export_shapekeys"] = True
     if args.frame_step > 1:
