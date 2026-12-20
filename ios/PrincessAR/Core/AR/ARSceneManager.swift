@@ -18,7 +18,9 @@ public final class ARSceneManager {
     public private(set) var rootAnchor: AnchorEntity?
     public private(set) var anchors: [AnchorEntity] = []
 
-    public init() {}
+    /// `nonisolated`：ViewModel 的 init 是同步非隔离的，默认参数里要能构造它。
+    /// 这里只写存储属性的默认值，不碰 ARView，因此不需要主线程。
+    public nonisolated init() {}
 
     public func createScene(in arView: ARView) {
         self.arView = arView
