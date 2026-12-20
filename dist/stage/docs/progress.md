@@ -1,0 +1,231 @@
+# 进度记录（progress）
+
+> 规则：这里只写**已经跑出来、有报告支撑**的结果。未执行的功能一律写"未验证"。每轮结束必须更新本文件。
+
+## 轮次 1 — P0 + P1 准备工作（2026-12-20）
+
+状态：**P0 通过；P1 工具链全部通过；P1 的"完整人形角色转换"被素材来源阻塞，等用户确认。**
+
+### P0 环境检查（实跑，报告 `assets/intermediate/reports/p0_environment.json` → `passed`）
+
+| 项 | 实测值 | 判定 |
+| --- | --- | --- |
+| 操作系统 | Windows 11 企业版 LTSC 10.0.26100 x64 | ✅ |
+| 磁盘可用 | 80.1 GB | ✅ |
+| Python（独立） | 3.13.12 @ `E:\ProgramData\miniconda3\python.exe` | ✅ |
+| Blender | 5.3.1 @ `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` | ✅ |
+| MMD Tools | 4.5.14（extension 格式） | ✅ 可用 |
+| Blender 内 OpenUSD | `pxr` 可用 | ✅ |
+| Git | 2.54.0.windows.1 | ✅ |
+| VS Code | `E:\program install\Microsoft VS Code\bin\code.cmd` | ✅（不在 PATH，脚本已自动探测） |
+| 网络 | github / pypi / extensions.blender.org 均可达 | ✅ |
+| macOS / Xcode | 无（`xcodebuild` 不存在） | ⚠️ 已知阻塞：iOS 编译须换 macOS 或 CI runner |
+
+**已解决的技术阻塞**：MMD Tools 启用时报 `No module named 'opencc'`。根因是 mmd_tools 用 `OpenCC(<addon>/data/opencc/t2jp)` 配置路径调用，C++ 版 opencc 不兼容；改用 addon 自带 `opencc_python_reimplemented-0.1.7` wheel 装进 `assets/vendor/blender_py313`，脚本内 `sys.path.insert` 后启用。另修正顺序 bug：`read_factory_settings` 会注销插件，必须先 reset 再 enable。
+
+### P1 资源转换工具（全部实跑）
+
+| 工具 | 作用 | 样本结果 |
+| --- | --- | --- |
+| `tools/setup/check_environment.py` | P0 报告 | `passed` |
+| `tools/asset_discovery/scan_assets.py` | 扫描未登记素材 | `passed`（未登记 0） |
+| `tools/validation/mmdfile.py` | 纯 Python PMX/VMD 解析 | 真实文件解析通过 |
+| `tools/validation/validate_assets.py` | 授权门禁 + 生成 manifest | `passed`（7 条记录：3 downloaded / 3 blocked / 1 rejected） |
+| `tools/mmd_import/import_pmx.py` | PMX 导入 + 结构检查 | `passed_with_warnings` |
+| `tools/motion_conversion/import_vmd.py` | VMD 导入 + 匹配 + 逐帧烘焙 | `passed` |
+| `tools/motion_conversion/analyze_dance.py` | 动作可行性预检 | `passed_with_warnings`（verdict `needs_humanoid_model`） |
+| `tools/usd_export/export_usd.py` | Blender → USDZ | `passed` |
+| `tools/validation/validate_usd.py` | pxr 结构校验 | `passed`（含 `skeleton_joint_samples` 硬检查） |
+| `tools/mmd_import/build_template_rig.py` | 生成米制人形验证骨架（非角色美术） | `passed`（54 骨骼 / 1.591 m） |
+| `scripts/convert_assets.py` | 四段一条命令 | `passed` |
+
+**端到端实测数字（真实 CC0 素材）**
+
+| 样本 | 关键数字 | 产物 |
+| --- | --- | --- |
+| 气球配件 + shake 动作 | 3 骨骼 / 20 顶点 / 16 三角面 / 贴图落盘 / 包围盒 0.1623 m（配件级，人形两条 warn 属预期）；烘焙 1803 帧 × 21 曲线 = 37863 keys；USDZ 中 `UsdSkel` 3 关节 + **1803 个 rotation 采样** | `assets/export/samples/balloon.usdz`（50.4 KB） |
+| 人形模板骨架 + 完整 CC0 舞蹈 | 54 骨骼 / 1.591 m / 52 条动作骨骼轨 **匹配率 1.0**；1802 帧 × 378 曲线 = **681,156 keys**；中间帧 48 根骨骼有非 rest 姿态；USDZ 中 `UsdSkel` 54 关节 + **3604 个关节采样（rotations+translations）**，时间轴 1–1802 | `assets/export/samples/humanoid_dance.usdz`（283.1 KB） |
+
+**过程中发现并修复的隐蔽 bug（重要）**：Blender 4.4+ 用 slotted（layered）action，`animation_data.action = action` 之后若**不设 `action_slot`**，动作不求值 → 姿态停在 rest pose → 导出得到一个**空的 SkelAnimation**，而导出阶段照样报成功。第一版 `validate_usd.py` 把 `blendShapeWeights` 的时间采样当成"动画存在"的证据，属于假阳性。
+
+三处修复：
+1. `import_vmd.py: bind_action_slot()` 显式绑槽，并新增 `action_slot_bound` 检查；
+2. `export_usd.py` 导出前预检"起止帧是否有非 rest 骨骼"，不过就 `failed`；
+3. `validate_usd.py` 单独检查 SkelAnimation 的 `rotations/translations` 采样（`skeleton_joint_samples`），不再接受 morph 采样冒充骨骼动画；并有 pytest 回归用例守住这条线。
+
+修复前后对比：修复前 `joint_samples = 0`（但 `status` 曾判 passed）；修复后气球 1803、人形 3604。
+
+**测试**：`pytest tests/python -q` → **34 passed**（PMX 解析 6 + VMD/骨骼映射 8 + 授权/流水线 20）。
+
+### 素材与授权（`assets/licenses/`，`assets/manifest.json` 已生成）
+
+- ✅ `cc0_helltaker_dance`：BowlRoll 243140「Helltakerダンスっぽい何か」，作者 DiSK，**CC0-1.0**，站内公开下载按钮（未绕登录），MD5 `42df2bd6…347a` 与站点公布值一致，SHA256 `E8A20C75…506E` 已记录。
+- ✅ `cc0_balloon_accessory`：同包气球配件 PMX + VMD + 贴图（**非角色**，无标准人形骨骼）。
+- ✅ `cc0_helltaker_package_docs`：readme / 强化学习式教学 mp4 / 手册（仅参考，不入包；`sample.mp4` 明确标记为预渲染参考，禁止当 AR）。
+- ⛔ `candidate_alicia_solid`（niconico td14712 / td32797）：可下载但**需登录** → 按规则未尝试。
+- ⛔ `candidate_vroid_hub`、`candidate_sketchfab_cc`：下载需账号/OAuth → 未尝试。
+- ❌ `candidate_rejected_public_repos`：GitHub 7 个仓库 + archive.org 均无可用 CC0 角色 PMX（只有 `CrystalCluster.pmx` 等非角色测试件）。
+
+### 舞蹈动作预检（`dance_analysis_Helltaker_like_dance_1min_1.json`）
+
+52 条骨骼轨、1801 帧（≈60 s @30 fps）、命中 **18/20** 标准人形骨骼、含 `グルーブ` 与 2 个 `ＩＫ` 骨、2 条表情轨。
+verdict = `needs_humanoid_model`：动作本身完全合格，但**没有可承载它的人形模型**，所以还不能宣称"舞蹈可播"。
+
+### 人形链路的技术验证（用自建骨架，非角色美术）
+
+为在不触碰"绕登录"红线的前提下验证"人形 + 完整舞蹈 → USDZ 动画"，新建 `tools/mmd_import/build_template_rig.py`，按舞蹈实际使用的 52 个骨骼名（含 `グルーブ`、`両目`、双手五指三节、`足ＩＫ`）+ 标准 ひざ 链，生成 1.591 m 米制骨架，每根骨配一个刚性 box 蒙皮（无贴图、无脸，明确定位为验证用 rig，不进发布包）。
+
+结果：匹配率 **1.0**（52/52）、1802 帧、378 条 fcurve、681,156 关键帧、中间帧 48 骨有姿态，USDZ 54 关节 + 3604 关节采样、时间轴 1–1802、283.1 KB。
+
+结论：**"人形骨骼 + 完整 VMD 舞蹈 + USDZ 骨骼动画"这一段技术链路已打通**；剩下的只是"换成一个有版权的公主美术模型"（同一条命令，换 `--pmx`）。
+
+### 本轮未做（明确不下结论）
+
+- ❌ iOS 工程与 Swift 代码（P2）：未开始。
+- ❌ 真机 AR 验收：无设备/无 Xcode，未执行。
+- ❌ 公主美术模型：素材缺（见下），当前用人形模板替代，不能当成产品素材。
+- ❌ 表情 morph 导出、马车/马匹资源：P3/P4 范围。
+
+### 阻塞与可执行替代方案
+
+**阻塞**：免登录、可商用、可再分发的公主 PMX 角色模型找不到。
+
+三条可行路径（需用户选一条）：
+
+1. **用户手动下载后交给流水线**：登录 niconico / VRoid Hub / Sketchfab 下载（例如官方 Alicia Solid、或 VRoid CC0 头像），把文件放到 `assets/source/princess/`，我这边只要一条命令就能跑完 PMX→USDZ 并出报告。（VRM 需先过 glTF→Blender，属新增小工具，可加。）
+2. **用户提供自有/已购模型**（含授权说明）：最稳，版权链清晰。
+3. **先用"标准人形模板"验证完整链路**：✅ 本轮已做，见上文"人形链路的技术验证"。角色美术留到用户给素材后替换，替换成本 = 换一个 `--pmx` 参数。
+
+### 下一轮任务清单（等确认）
+
+- [ ] 用户拍板公主素材路径（1 / 2）
+- [ ] 换真实公主模型跑完整转换，产出 `princess.usdz` + `dance/helltaker_like.usdz` 与验收报告
+- [ ] 建立 Xcode 工程骨架（P2 起点），实现 ARSession + 平面检测 + 放置 + 旋转 + 缩放 + Idle/Dance + 音乐 + 重置
+- [ ] 真机跑通一次 RealityKit 播放（这是 USDZ 的最终验收线）
+
+---
+
+# 第 2 轮：P2 iOS AR MVP（代码已写完，等待远程 Xcode 首次编译）
+
+## 为什么要用 XcodeGen
+
+Windows 上没有 Xcode GUI，`.xcodeproj` 是二进制形态的工程文件，手写不可维护。因此工程以 `ios/project.yml` 为唯一真相源，在 macOS 上 `xcodegen generate` 生成，`.xcodeproj` 进 `.gitignore`。
+
+## 交付了什么
+
+| 层 | 文件 | 职责 |
+| --- | --- | --- |
+| 场景状态 | `Core/Scene/SceneState.swift`、`SceneStateMachine.swift` | 8 态迁移表（loading/detecting/ready/placed/idle/dancing/entering/error）、observer、history、fail/recover/reset |
+| AR 会话 | `Core/AR/ARSessionController.swift` | `ARSessionBacking` 协议注入、start/pause/resume/reset、`session(_:didFailWithError:)` 上报、事件广播 |
+| 能力检测 | `Core/AR/ARAvailability.swift` | world tracking 支持 + 相机授权 → 五态；不可用时不启动并如实报错 |
+| 场景 | `Core/AR/ARSceneManager.swift` | rootAnchor/锚点增删/重置/挂载 ARView |
+| 放置 | `Core/AR/ARPlacementManager.swift` | 现有平面优先 + 水平面兜底 raycast、放置/替换/移除、平面计数 |
+| 手势 | `Core/AR/ARGestureController.swift` | 纯逻辑 `GestureArbiter`：按状态给出允许的意图、并发互斥、旋转/缩放夹紧 |
+| 动画 | `Core/Animation/AnimationManager.swift`、`PrincessAnimator.swift` | 统一动画账本（注册/播放/暂停/过渡/停止/结束回调）；RealityKit 播放器按 name/suffix/contains 匹配 clip |
+| 音频 | `Core/Audio/AudioManager.swift` | `AudioPlaying` 协议、play/pause/resume/stop、`synchronizeAudio` 纠偏、`AVPlayerAdapter` |
+| 公主 | `Features/Princess/PrincessController.swift` | 加载 USDZ、Idle/Walk/Dance、绕 Y 旋转、缩放夹紧 0.5–2.0、reset |
+| 舞蹈 | `Features/Dance/DanceCatalog.swift` | 清单校验（空/重复 id/非法字段）+ 内建两条 CC0 舞蹈 |
+| 视图模型 | `App/PrincessARViewModel.swift` | 装配 managers、状态→UI 文案、点击/旋转/缩放、舞蹈与音乐开关、重置后重载 |
+| UI | `UI/ARContainerView.swift`、`RootView.swift`、`DancePickerView.swift` | UIViewRepresentable 包 ARView + 手势、状态胶囊、底部四按钮、加载遮罩、错误弹窗 |
+| 测试 | `Tests/*.swift`（7 个文件） | 52 条断言用例，见 `docs/testing.md` 第 7 节 |
+
+占位模型：`assets/export/samples/humanoid_dance.usdz` → `ios/PrincessAR/Resources/PrincessPlaceholder.usdz`（283.1 KB，54 关节，自建 rig + CC0 舞蹈），授权说明记在 `assets/licenses/internal_humanoid_placeholder.json`，明确标 `release_blocking`。
+
+## 设计取舍（为"能测"服务）
+
+- 重逻辑（ARKit/RealityKit）与可测逻辑（状态机/仲裁/账本/音频）分离，后者只依赖 Foundation，能在模拟器上跑。
+- 全部外部依赖走注入：`ARSessionBacking`（假会话）、`AudioPlaying`（假音频后端）、AnimationManager 的 `playHook/stopHook`（记录调用），`PrincessController` 可注入空 `Entity` 测变换。
+- `AnimationManager` 是唯一允许改动画状态的入口，避免多个动画同时操作同一套骨骼（任务书第 6 节硬要求）。
+
+## 必须如实说明的边界
+
+- **Swift 代码尚未编译过**：Windows 无 Xcode/Swift 工具链，本轮只做了静态自检（已修 7 处预见问题：重复 `GestureIntent ==` 扩展、`.alert` 改 `isPresented+presenting`、`private(set)` 计数越权赋值、`stopAnimation(resource:)` 改 `stopAllAnimations()`、`makeUIView` 里跨 actor 调用改 `MainActor.assumeIsolated`、舞蹈 clip 名从 `motionName` 改 `dance.id`、`UIRequiredDeviceCapabilities` 从 `armv7` 改 `arm64+arkit`）。首次 `xcodebuild` 预期仍会暴露若干错误。
+- 模拟器上 `ARWorldTrackingConfiguration.isSupported == false`，所以 CI 里 `startSession()` 走的是"拒绝启动"分支——验证兜底，不验证跟踪。
+- 占位模型里没有 `idle` 动画，Idle 播放会失败并被 `try?` 吞掉（模型显示静态姿态）。真实模型到位后两者都会有。
+- 音乐资源尚无（CC0 音频未选定），`toggleMusic()` 目前只会是空操作的成功路径。
+
+## 下一轮（等远程 Xcode 输出）
+
+1. 远程机器上 `./scripts/ios_test.sh` → 把首编译错误逐条修掉，直到 `xcodebuild test` 全绿。
+2. 真实公主模型（用户拍板路径 1/2）→ 换 `PrincessPlaceholder.usdz` → 真机走 `docs/testing.md` 第 5 节 8 条。
+3. P3 马车入场（状态机已预留 `entering`）。
+
+
+---
+
+## 轮次 3 — 用户上传的真实 PMX 打通到 USDZ（2026-12-20）
+
+用户上传 `安娜丝塔夏.pmx` / `安娜丝塔夏_形态2.pmx` 后，本轮把**真实角色**（不是自建 box rig）跑完整条链，并换进 iOS 包里。
+
+### 跑出来的结果（都有报告）
+
+| 阶段 | 报告 | 状态 | 关键数字 |
+| --- | --- | --- | --- |
+| PMX 导入 | `pmx_import_anastasia.json` | passed_with_warnings | 828 骨骼、83,092 顶点、97,257 三角、45 材质、高度 **1.6001 m**、人形命中 **20/20**、21 个贴图全部缺失 |
+| VMD 烘焙 | `vmd_bake_anastasia.json` | passed | 有效匹配 **52/52 (1.0)**、烘焙 52 骨、364 fcurve、655,928 关键帧、中段 48 骨非 rest |
+| USDZ 导出 | `usd_export_anastasia.json` | passed | 772 关节（只导形变骨）、901 采样、15 fps、时长 60.0 s、**10.5 MB** |
+| USDZ 校验 | `usd_validate_anastasia.json` | passed | stage 可解析、772 关节、83,493 三角、`rotations`/`translations` 各 901 采样、39 材质 |
+
+`pytest tests/python` → **39 passed**（新增 4 条：安娜丝塔夏三个报告的绿色闸门 + SkelAnimation ≥900 采样）。`validate_assets.py` → passed_with_warnings（唯一告警是 `assets/source/princess/*.pmx` 未被授权清单认领，这正是事实）。
+
+### 这轮修掉的真 bug（都是"不报错但结果错"）
+
+1. **人形命中 6/20 的假警报**：模型骨名用 `腕.L` 写法，检查表只认 `左腕`。`mmd_env` 改为双写法 + `humanoid_hits()` 归一化，重跑 20/20。
+2. **VMD 只进去 8 条轨**：`bone_mapper="PMX"` 按原始骨名精确匹配，`左腕` 对不上 `腕.L`，导入不报错、动作只有腰在动。改 `bone_mapper="RENAMED_BONES"` + `rename_bones=True`（走 MMD Tools 自带 `convertNameToLR`），再到 52/52。
+3. **改模型骨名会让几何脱钩**：实测该模型 654 个网格 `vertex_groups` 计数为 0（MMD Tools 属对象级绑定），改名必炸，所以只能让动作适配模型。
+4. **65 MB 的 USDZ**：不是网格大，是 morph/blendshape 铺在 7.5 万点上 + 全部帧采样 828 骨。新增 `--only-deform-bones`、`--resample-fps`、`--shape-keys`（默认关）三个开关 → **10.5 MB**。
+
+### iOS 侧相应改动（仍未编译）
+
+- `ios/PrincessAR/Resources/PrincessAnastasia.usdz`（10.5 MB，真实公主 + 烘焙舞蹈）替换掉 283 KB 的占位 rig；占位 USDZ 只留在 `assets/export/samples/` 当测试夹具。
+- `PrincessARViewModel`：`modelName` → `PrincessAnastasia`；`idle`/`walk` 的 `assetName` 改为**空字符串**，表示"回到 rest pose"，由 `RealityKitPrincessAnimator` 解释为 `stopAllAnimations()`（真人模型里本来就没有 idle 动画，不该伪造一个）。
+- `DanceCatalog.bundled()` 只留真正烘焙进去的那一条舞蹈（原来第二条没有资源，等于点了没反应的按钮）。
+- 新增 `Tests/PrincessAssetTests.swift`：在模拟器里真装载 USDZ，断言 ①有动画且名字含 `Helltaker_like_dance_1min_1` ②包围盒高度落在 1.3–2.0 m（验证 0.06 缩放真的换算成米制真人比例）。能解析 ≠ 真机可用，仍须真机验收。
+
+### 必须如实说明
+
+- **21 个贴图一个都没有**：用户只传了 `.pmx`，`tex/`、`spa/`、`skin.bmp` 等全部缺失，现在导出的 USDZ 是**纯白网格**。要"看着像公主"，需要补贴图后重跑导入（工具已就绪，`import_pmx.py` 报告里列了全部缺失路径）。
+- **授权未知**：两个 PMX 没有任何作者/许可文本，记录在 `assets/licenses/_pending_user_supplied_anastasia.json`（刻意用 `_` 前缀，不进发布清单），标 `release_blocking`。按项目规则，确认授权前不能进发布包。
+- **Swift 仍未编译**：Windows 没有 Swift/Xcode 工具链，本轮只做静态自检；远程 Xcode 的首编译错误还没拿到。
+
+### 下一轮
+
+1. 远程 macOS：`cd ios && xcodegen generate && ./scripts/ios_test.sh`，修首编译错误到 `xcodebuild test` 全绿。
+2. 真机：按 `docs/testing.md` 第 5 节验收 8 条（含模型实际比例、定位稳定性）。
+3. 用户确认：①公主模型授权 ②用形态1还是形态2 ③补不补贴图（不补就接受白模）。
+4. 之后才是 P3 马车入场（状态机已预留 `entering`）。
+
+## 轮次 4 — 自定"冰之公主"平涂配色（2026-12-20）
+
+用户说"你自己补充"，于是不再等三个待确认项，agent 自己拍板：**授权仍未知 → 不改 `release_blocking`；形态1 作为正式形象；贴图自绘一套平涂配色替代**。
+
+### 为什么不是"生成假贴图"
+
+先核对 PMX 材质：45 个材质**全部 diffuse 纯白**，颜色完全靠贴图驱动，所以材质色不能当配色依据；21 个贴图路径（`tex\颜.png`、`tex\目.png`、`tex\裙.png`、`spa\spa.png` 等）全部缺失。想"按原贴图重画"不可行：`颜` 材质的 UV 覆盖整张图 0.06,0.19–0.94,0.99，盲画五官必然错位，本机也没有 PIL。因此改用**按材质名平涂**——几何本身已经定义了眉、嘴、齿的形状，各材质分别上色即可读。
+
+### 实现（`tools/mmd_import/apply_flat_palette.py` + `flat_palette.json`）
+
+- `flat_palette.json`：39 个材质 → hex 色（角色设定"冰之公主"：银蓝发 `#B9C6E2`、肤 `#F2C4AE`、睫眉 `#4E5468`、目 `#3C5A96`、白目 `#93A9CC`、长裙 `#7FA6DC`/`#8CB3E3`/`#78A2D8`、毛领纯白、冰冠保留原 alpha），文件内声明"颜色由本项目自绘，非原作者贴图"。
+- 工具两个坑（都是"不报错但结果错"）：
+  1. mmd_tools 的材质不是 Principled，而是 `mmd_shader` 节点组 → 直接改 `default_value` 改不动，必须先 `rebuild_as_principled()` 清空节点树重建成 Principled + Output（顺带让 USD 导出得到干净的 UsdPreviewSurface）。
+  2. 重建前用 `principled_of()` 做前置判断，结果重建时材质还没有 Principled，全部被 skip → `painted=0`。删掉该判断后 `painted=39`（跳过的 6 个是 `mmd_tools_rigid_*` 刚体调试材质）。
+
+### 结果（都有报告）
+
+- `flat_palette_anastasia.json` → `passed`，`painted=39 / skipped=6`。
+- 重渲预览（用 Standard 色彩空间 + 降灯光强度才看得准，AgX 会把浅色洗白）：`palette_body.png`、`palette_face.png`、`palette_dance_a.png`（第 300 帧）、`palette_dance_b.png`（第 900 帧）。
+- 上色版导出：`usd_export_anastasia_palette.json` → `passed`，772 关节 / 74,904 点 / 83,493 三角 / 901 采样 / 15 fps / 60.0 s / **10.76 MB**。
+- `usd_validate_anastasia_palette.json` → `passed`：39 个材质、`rotations`/`translations` 各 901 采样、0 失败检查。抽查 USDZ 内材质 `diffuseColor` 确为调色板值（颜 `0.949,0.769,0.682`、目 `0.235,0.353,0.588`…），即 RealityKit 拿到的就是这套颜色。
+- `pytest tests/python` **45 passed**（轮次 4 新增 3 条闸门：上色版报告全绿、上色版 SkelAnimation ≥900 采样、调色板 39 色全合法且 USDZ 内 ≥35 材质并绑定到网格）；`validate_assets` `passed_with_warnings`（唯一告警仍是两个 PMX 未被授权清单认领）。
+
+### 必须如实说明
+
+- **这是"能看的配色"，不是原画还原**。原作者的贴图（五官高光、虹膜、布料花纹）全部没有，平涂只能给出大面积色块；眼部尤其弱——虹膜材质 `目` 已确认写入深蓝，但眼窝里可见的是 `白目` 面片，虹膜面片被压在下面/朝向内侧，所以看起来仍是浅色眼睛。要在 AR 里看清眼睛，只能补贴图或换模型。
+- 模型右手那把"长条武器"是原始几何（rest 和舞蹈帧都随手臂摆动），不是蒙皮 bug；这次没有删。
+- iOS 资源已换成上色版 `PrincessAnastasia.usdz`（10.76 MB），**Swift 依旧未编译**。
+
+### 下一轮
+
+1. 远程 macOS 首编译 → `xcodebuild test` 全绿（这是目前唯一的真阻塞）。
+2. 真机验收 8 条；在真机上看平涂配色是否够用（够用则先不补贴图）。
+3. 形态2 若要作为变身形态，用同一套命令再跑一遍流水线（工具无需改动）。

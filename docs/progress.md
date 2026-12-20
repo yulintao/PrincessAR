@@ -229,3 +229,39 @@ Windows 上没有 Xcode GUI，`.xcodeproj` 是二进制形态的工程文件，�
 1. 远程 macOS 首编译 → `xcodebuild test` 全绿（这是目前唯一的真阻塞）。
 2. 真机验收 8 条；在真机上看平涂配色是否够用（够用则先不补贴图）。
 3. 形态2 若要作为变身形态，用同一套命令再跑一遍流水线（工具无需改动）。
+
+## 轮次 5 — 对齐 ChatGPT 参考实现（2026-12-20）
+
+用户给出参考对话 <https://chatgpt.com/share/6b27aad1-5d00-83ee-8995-ee764476a8ae>，要求"参考整个实现"。该对话里"给我一个方案，我直接让AI来做"那一轮的完整任务书，就是我们此前一直在执行的 P0–P5 来源；本轮把它**落成仓库里的需求基线**并逐条对账。
+
+### 落地的东西
+
+- `docs/PROJECT_SPEC.md`：把参考任务书（§1 项目定位 → §11 当前立即执行的任务）整理成仓库内的可版本管理文本，作为唯一需求基线；`AGENTS.md` 顶部声明"与之冲突以它为准"。
+- `docs/reference_alignment.md`：逐条对齐表（§1–§8 + 模块表 + 阶段表 + 测试表 + 阻塞清单），每条要么给出仓库文件证据，要么写清缺口原因。**这是本轮最重要的产出**——它把"我们做了什么"与"参考要求什么"钉在一起，避免下一轮再靠记忆判断进度。
+- `ios/PrincessAR/Features/Carriage/CarriageEntranceStateMachine.swift`：参考实现 §4.5 要求的入场状态机。`waiting → carriageApproaching → carriageStopping → doorOpening → princessExiting → princessArrived`，含：时间轴（各阶段时长可调）、`advance(by:)` 掉帧时补阶段、`abort()`/`reset()`、`history` 记录（带 sequence 与 atTime）、阶段入口回调（直接接动画播放）。
+- `ios/PrincessAR/Tests/CarriageEntranceTests.swift`：11 条用例（阶段顺序、大 delta 不吞阶段、时长与时间轴一致、重复 start 拒绝、演出中 abort、abort 幂等、reset 仅终态可用、禁止直跳 arrived、history 时间戳、与 `SceneStateMachine` 的 `.entering → .idle` 联动契约）。
+- `docs/testing.md` §7 补 `CarriageEntranceTests` 一行，并修掉一处过期描述（`DanceCatalogTests` 还写着"内建两条舞蹈"，实际只剩一条）。
+
+### 对账出的真实缺口（详见 reference_alignment.md）
+
+| 参考要求 | 现状 | 原因 |
+| --- | --- | --- |
+| §4.2 Idle / Walk 动作 | 无（空 assetName = 回 rest pose） | 没有 idle/walk 的 VMD 资源 |
+| §4.2 模型与动画资源分离 | 未分离（单 USDZ 内同时装骨骼+动画） | 独立动画 USD 依赖关节名匹配，未真机验证前不敢拆，已在文档标注为偏离 |
+| §4.4 舞蹈音乐同步 | 无 | 仓库里没有音频资源，`musicName` 为 nil |
+| §4.5 马车画面 | 只有状态机 | 马车/马匹模型与动画为 0 |
+| §4.6 音乐控制 UI | 未做 | 同 §4.4，没有音频就不做死按钮 |
+| §5.4 RealityKit 真机验收 | 未做 | 无 macOS / 无 iPhone |
+| §7 P2/P3 验收 | 未达 | 同上 |
+
+### 必须如实说明
+
+- **本轮新增的 Swift 代码同样没有编译过**：Windows 上没有 `swift`/`swiftc`（已实测 `Get-Command swift` 不存在），XCTest 一条都没真正运行。这 11 条用例只是"写得出来的断言"，**不能当成通过**。
+- 参考实现的目录要求里有 `assets/source/{horse,carriage,audio}`，本轮**故意没建空目录**：没有素材的空壳目录会让人误以为资源已就位，缺口统一记在对齐表里。
+- 参考实现建议"用 Codex/OpenCode 直接跑"，我们是同等思路（本 Agent + AGENTS.md 契约），但**工具链差异**记在这里以免误解。
+
+### 下一轮
+
+1. 拿到 macOS 后第一件事：`cd ios && xcodegen generate && ../scripts/ios_test.sh`，把 64 条 XCTest 的首编译错误清单打出来并修到全绿（含本轮 11 条入场用例）。
+2. 补齐 §4.2 的 idle/walk（找 CC0 VMD 并跑同一套烘焙命令）与 §4.4 的音乐（找 CC0 音乐并建授权记录）。
+3. P3 进入"有画面"阶段的前提是拿到马车/马匹资源；在此之前只维护状态机。

@@ -2,6 +2,9 @@
 
 本文件是本工程的**操作契约**。任何 Agent 接手本仓库前先读完这里，再读 `docs/`。
 
+需求基线是 `docs/PROJECT_SPEC.md`（来源见该文件头部）：与本文件冲突时以 `PROJECT_SPEC.md` 为准；
+凡无法满足的条目必须写进 `docs/reference_alignment.md` 的对齐表，不允许默默跳过或含糊带过。
+
 ## 1. 项目一句话
 
 用 iPhone 摄像头 + ARKit/RealityKit 把二次元 3D 公主放进现实空间：马车入场、公主下车、360° 观察、舞蹈互动。**不是预渲染视频，也不是屏幕贴图伪 AR。**

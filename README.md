@@ -103,7 +103,9 @@ assets/licenses/       素材授权清单（唯一真相源）
 assets/manifest.json   汇总清单（由 validate_assets.py 生成）
 assets/intermediate/   中间产物与报告
 assets/export/         交付的 USDZ
-docs/                  架构/需求/资源规范/转换指南/测试/部署/进度
+docs/PROJECT_SPEC.md   需求基线（来自 ChatGPT 参考任务书，冲突时以它为准）
+docs/reference_alignment.md  参考实现逐条对账（做到哪、没做到的为什么）
+docs/                  架构/需求/资源规范/转换指南/测试/部署/进度/对齐
 tests/python/          pytest
 ```
 
