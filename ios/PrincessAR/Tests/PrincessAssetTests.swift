@@ -46,9 +46,9 @@ final class PrincessAssetTests: XCTestCase {
         let names = animations.compactMap(\.name)
         print("USDZ 内动画名：\(names)")
 
-        // 真正驱动一次播放：能拿到 controller 说明这条动画可被 RealityKit 使用。
+        // 真正驱动一次播放：能建出 controller 说明这条动画可被 RealityKit 使用。
+        // 注意 `isPlaying` 只有在实体进了 scene 之后才为 true，离线加载时不要断言它。
         let controller = entity.playAnimation(animations[0])
-        XCTAssertTrue(controller.isPlaying)
         controller.stop()
     }
 
