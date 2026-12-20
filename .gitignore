@@ -34,3 +34,6 @@ DerivedData/
 .vscode/
 *.swp
 Thumbs.db
+
+# Delivery staging area (build output, never commit)
+dist/
