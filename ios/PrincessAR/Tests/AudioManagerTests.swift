@@ -56,9 +56,9 @@ final class AudioManagerTests: XCTestCase {
 
     func testPlayWiresBackendAndTrack() throws {
         let backend = StubBackend()
-        let manager = AudioManager(bundle: .main) { backend }
+        let manager = AudioManager(bundle: .main, drivesFadesWithTimer: false) { backend }
         let url = try temporaryAudioFile()
-        try manager.playMusic(url: url, volume: 0.5)
+        try manager.playMusic(url: url, volume: 0.5, fadeIn: 0)
         XCTAssertEqual(backend.loadedURL, url)
         XCTAssertEqual(backend.volume, 0.5)
         XCTAssertEqual(backend.playCount, 1)
@@ -66,9 +66,59 @@ final class AudioManagerTests: XCTestCase {
         XCTAssertEqual(manager.currentTrack, url.lastPathComponent)
     }
 
+    func testPlayFadesInFromSilence() throws {
+        let backend = StubBackend()
+        let manager = AudioManager(bundle: .main, drivesFadesWithTimer: false) { backend }
+        try manager.playMusic(url: try temporaryAudioFile(), volume: 0.8)
+        XCTAssertEqual(backend.volume, 0, accuracy: 1e-6, "淡入必须从静音开始")
+        XCTAssertTrue(manager.isFading)
+
+        manager.advanceFade(by: AudioFade.duration / 2)
+        XCTAssertGreaterThan(backend.volume, 0)
+        XCTAssertLessThan(backend.volume, 0.8, "中途不该已经到目标音量")
+
+        manager.advanceFade(by: AudioFade.duration)
+        XCTAssertEqual(backend.volume, 0.8, accuracy: 1e-5)
+        XCTAssertFalse(manager.isFading)
+        XCTAssertEqual(manager.storedVolume, 0.8, accuracy: 1e-5)
+    }
+
+    func testFadeOutStopsBackendOnlyAfterFadeCompletes() throws {
+        let backend = StubBackend()
+        let manager = AudioManager(bundle: .main, drivesFadesWithTimer: false) { backend }
+        try manager.playMusic(url: try temporaryAudioFile(), volume: 1, fadeIn: 0)
+        XCTAssertEqual(backend.stopCount, 1, "起播前会停一次旧曲")
+
+        manager.fadeOutAndStop(duration: AudioFade.duration)
+        manager.advanceFade(by: AudioFade.duration / 2)
+        XCTAssertEqual(backend.stopCount, 1, "淡出未完成前不许停后端，否则就是啪一声断")
+        XCTAssertLessThan(backend.volume, 1)
+        XCTAssertGreaterThan(backend.volume, 0)
+
+        manager.advanceFade(by: AudioFade.duration)
+        XCTAssertEqual(backend.stopCount, 2)
+        XCTAssertNil(manager.currentTrack)
+        XCTAssertEqual(backend.volume, 0, accuracy: 1e-6)
+    }
+
+    func testSetVolumeCancelsFade() throws {
+        let backend = StubBackend()
+        let manager = AudioManager(bundle: .main, drivesFadesWithTimer: false) { backend }
+        try manager.playMusic(url: try temporaryAudioFile(), volume: 1)
+        XCTAssertTrue(manager.isFading)
+
+        // 拖滑杆是"直接改"：立刻生效，并取消正在跑的淡变（否则会被淡变覆盖回去）。
+        manager.setVolume(0.3)
+        XCTAssertFalse(manager.isFading)
+        XCTAssertEqual(backend.volume, 0.3, accuracy: 1e-6)
+
+        manager.advanceFade(by: AudioFade.duration)
+        XCTAssertEqual(backend.volume, 0.3, accuracy: 1e-6, "取消后不该再被淡变改写")
+    }
+
     func testPauseResumeStop() throws {
         let backend = StubBackend()
-        let manager = AudioManager(bundle: .main) { backend }
+        let manager = AudioManager(bundle: .main, drivesFadesWithTimer: false) { backend }
         try manager.playMusic(url: try temporaryAudioFile())
         // playMusic 会先 stop() 掉上一首（同一个 backend 实例可能正在播别的曲子）。
         XCTAssertEqual(backend.stopCount, 1, "playMusic 应先停掉上一次播放")
@@ -90,7 +140,7 @@ final class AudioManagerTests: XCTestCase {
     }
 
     func testMissingBackendThrows() throws {
-        let manager = AudioManager(bundle: .main) { nil }
+        let manager = AudioManager(bundle: .main, drivesFadesWithTimer: false) { nil }
         XCTAssertThrowsError(try manager.playMusic(url: try temporaryAudioFile())) { error in
             XCTAssertEqual(error as? AudioManager.AudioError, .backendUnavailable)
         }
@@ -111,7 +161,7 @@ final class AudioManagerTests: XCTestCase {
             throw XCTSkip("\(PrincessAssets.danceMusic).wav 不在当前 bundle 中")
         }
         let backend = StubBackend()
-        let manager = AudioManager(bundle: .main) { backend }
+        let manager = AudioManager(bundle: .main, drivesFadesWithTimer: false) { backend }
         try manager.playMusic(named: PrincessAssets.danceMusic, volume: 0.6)
         XCTAssertEqual(backend.loadedURL, url)
         XCTAssertEqual(backend.playCount, 1)
@@ -131,7 +181,7 @@ final class AudioManagerTests: XCTestCase {
 
     func testSynchronizeAudioSnapsWhenDrifting() throws {
         let backend = StubBackend()
-        let manager = AudioManager(bundle: .main) { backend }
+        let manager = AudioManager(bundle: .main, drivesFadesWithTimer: false) { backend }
         try manager.playMusic(url: try temporaryAudioFile())
         backend.currentTime = 0
         manager.synchronizeAudio(progress: 0.5, duration: 60)

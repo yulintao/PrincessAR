@@ -251,7 +251,7 @@ public final class PrincessARViewModel: ObservableObject {
                 _ = try princess.playDance(dance.id)
                 stateMachine.transition(to: .dancing, reason: "dance \(dance.id)")
                 if let music = dance.musicName, isMusicEnabled {
-                    try? audioManager.playMusic(named: music)
+                    try? audioManager.playMusic(named: music, volume: musicVolume)
                 }
             } catch {
                 stateMachine.fail("舞蹈播放失败：\(error)")
@@ -265,7 +265,8 @@ public final class PrincessARViewModel: ObservableObject {
 
     public func stopDance() {
         princess.stopDance()
-        audioManager.stopMusic()
+        // 收舞用淡出：舞蹈结束本来就该"渐弱"，直接 stop 会啪一声断。
+        audioManager.fadeOutAndStop()
         stateMachine.transition(to: .idle, reason: "dance stopped")
         _ = try? princess.playIdle()
     }
@@ -273,7 +274,7 @@ public final class PrincessARViewModel: ObservableObject {
     public func toggleMusic() {
         isMusicEnabled.toggle()
         if !isMusicEnabled {
-            audioManager.stopMusic()
+            audioManager.fadeOutAndStop()
             return
         }
         // 重新开启时，如果正在跳舞就把伴奏接回来，否则只是个不响的开关。
