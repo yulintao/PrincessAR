@@ -76,10 +76,10 @@ e:\ProgramData\miniconda3\python.exe scripts\convert_assets.py `
 | `Tests/GestureArbiterTests.swift` | 手势仲裁：各状态允许的意图、dancing 下禁放置、并发手势互斥、夹紧 | 6 |
 | `Tests/AnimationManagerTests.swift` | 动画装载/播放/暂停/过渡/停止、重复播放拒绝、hook 失败上报、结束回调只对非循环生效 | 10 |
 | `Tests/DanceCatalogTests.swift` | 舞蹈清单校验（空/重复 id/非法字段）、内建清单只列真正烘焙进去的那一条（当前 1 条 `helltaker_like_1`） | 5 |
-| `Tests/AudioManagerTests.swift` | play/pause/resume/stop、缺文件/缺后端/未播先续、`synchronizeAudio` 偏差 >100 ms 才纠偏 | 6 |
+| `Tests/AudioManagerTests.swift` | play/pause/resume/stop（含 `playMusic` 会先 `stop()` 掉上一个 backend 的前置行为）、缺文件/缺后端/未播先续、`synchronizeAudio` 偏差 >100 ms 才纠偏 | 6 |
 | `Tests/PrincessControllerTests.swift` | 未装载时播动作报错、缩放夹紧 0.5–2.0、绕 Y 轴旋转累加、reset、舞蹈过渡、卸载清状态 | 7 |
 | `Tests/ARSessionTests.swift` | `ARAvailabilityEvaluator` 五态矩阵、不可用时 `startSession` 抛错、pause 幂等、错误广播、配置含 horizontal | 8（含 1 条真机 skip） |
-| `Tests/PrincessAssetTests.swift` | 真装载包内 `PrincessAnastasia.usdz`：①有动画且名字含 `Helltaker_like_dance_1min_1` ②包围盒高度 1.3–2.0 m（0.06 缩放是否真的变成米制真人比例）。模拟器可跑，但**不能当作真机验收** | 2 |
+| `Tests/PrincessAssetTests.swift` | 真装载包内 `PrincessAnastasia.usdz`：①有动画（**不按名字断言**——RealityKit 实测只给 `global scene animation` / `default subtree animation` 这类通用名，且 iOS 17 SDK 的 `AnimationResource` 没有 `duration` 可读），改为 `playAnimation` 建出 controller 且 `availableAnimations` 非空 ②包围盒高度 1.3–2.0 m（0.06 缩放是否真的变成米制真人比例）。模拟器可跑，但**不能当作真机验收** | 2 |
 | `Tests/CarriageEntranceTests.swift` | P3 入场状态机：顺序走完 6 阶段、掉帧大 delta 不吞阶段、阶段时长与时间轴一致、重复 start 拒绝、演出中 abort、abort 幂等、reset 仅终态可用、禁止跳到 arrived、history 时间戳、与 `SceneStateMachine` 的 `.entering → .idle` 联动契约 | 11 |
 
 设计约束：可测逻辑（状态机、手势仲裁、动画账本、音频、清单）一律走协议/闭包注入，不 import RealityKit 的重逻辑不进单测；`RealityKitPrincessAnimator` 通过 `entity` 注入让 `PrincessController` 能用空 `Entity` 测变换。
@@ -87,3 +87,20 @@ e:\ProgramData\miniconda3\python.exe scripts\convert_assets.py `
 **边界（必须如实写）**：模拟器上 `ARWorldTrackingConfiguration.isSupported == false`，所以 `startSession()` 在 CI 里走的是"拒绝启动并报错"分支，这验证的是**兜底逻辑**，不是 AR 跟踪本身。真机 AR 只能按第 5 节人工清单执行。
 
 
+
+## 8. GitHub Actions 上的真实构建与测试（CI）
+
+Windows 没有 Xcode，所以 iOS 侧的编译与 XCTest 全部在 GitHub Actions 的 macOS runner 上执行，而不是"本机跑不了所以不验证"。
+
+- `.github/workflows/ios-build.yml`：`brew install xcodegen` → `xcodegen generate` → 动态解析可用 simulator 的 UDID（写进 `steps.sim.outputs.udid`）→ `xcodebuild build` → `xcodebuild test`。
+- 判定方式：日志里必须出现 `BUILD SUCCEEDED` 与 `TEST SUCCEEDED`，两步分别 `grep -q`，缺一个就算失败——不靠退出码单独兜底。
+- 日志以 artifact `princessar-xcode-logs`（`xcodebuild-build.log`、`xcodebuild-test.log`）上传；本地取日志：`gh run download <run-id> -n princessar-xcode-logs -D ci-logs`（`ci-logs/` 已 gitignore，取之前先删旧目录）。
+- `.github/workflows/validate.yml`：Linux + Python 3.12，跑 `validate_assets.py` 与 `pytest tests/python`。
+
+**最新一轮结果**：`BUILD SUCCEEDED` + `TEST SUCCEEDED`，`Executed 64 tests, with 1 test skipped and 0 failures`。被 skip 的是 `ARSessionControllerTests.testPauseBroadcastsEventWhenRunning`（原因写明：requires real device with AR capabilities）。
+
+**CI 的覆盖边界（必须如实写）**：
+
+1. 模拟器没有 AR 追踪能力，AR 相关断言验证的是兜底分支，不是真机行为。
+2. `assets/intermediate/` 被 gitignore，所以依赖 `assets/intermediate/reports/*.json` 的 pytest 用例在 CI 的干净 clone 里会 skip；CI 的 Python 覆盖只等价于 schema / parser / licence 这类用例，**不等于本机 45 passed 的覆盖面**。
+3. CI 绿 ≠ 真机可交付；第 5 节的人工清单一条都没被替代。

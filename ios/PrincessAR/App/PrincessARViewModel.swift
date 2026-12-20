@@ -182,7 +182,7 @@ public final class PrincessARViewModel: ObservableObject {
         entity.isEnabled = true
         try placementManager.placePrincess(entity, at: result, in: arView)
         stateMachine.transition(to: .placed, reason: "placed by tap")
-        try? princess.playIdle()
+        _ = try? princess.playIdle()
         stateMachine.transition(to: .idle, reason: "idle started")
     }
 
@@ -233,7 +233,7 @@ public final class PrincessARViewModel: ObservableObject {
         princess.stopDance()
         audioManager.stopMusic()
         stateMachine.transition(to: .idle, reason: "dance stopped")
-        try? princess.playIdle()
+        _ = try? princess.playIdle()
     }
 
     public func toggleMusic() {

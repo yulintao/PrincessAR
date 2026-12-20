@@ -265,3 +265,45 @@ Windows 上没有 Xcode GUI，`.xcodeproj` 是二进制形态的工程文件，�
 1. 拿到 macOS 后第一件事：`cd ios && xcodegen generate && ../scripts/ios_test.sh`，把 64 条 XCTest 的首编译错误清单打出来并修到全绿（含本轮 11 条入场用例）。
 2. 补齐 §4.2 的 idle/walk（找 CC0 VMD 并跑同一套烘焙命令）与 §4.4 的音乐（找 CC0 音乐并建授权记录）。
 3. P3 进入"有画面"阶段的前提是拿到马车/马匹资源；在此之前只维护状态机。
+
+---
+
+## 轮次 6（2026-12-20）：iOS 编译与 XCTest 首次在 macOS 上真跑
+
+**触发**：用户指令"你可以用 GitHub actions 进行测试"——要求把 iOS 编译与单测真的跑起来，而不是继续停在"Windows 上没有 Xcode，所以代码未编译"。
+
+### 做了什么
+
+1. 建私有仓库 `github.com/yulintao/PrincessAR`，推上全部代码（remote 用 ssh，`gh` 账号 `yulintao`）。
+2. 两条工作流：`ios-build.yml`（macos-latest：xcodegen 生成工程 → 动态拿 simulator UDID → build → test → 日志 tee 并作为 artifact 上传）与 `validate.yml`（Linux + Python 3.12：资源门禁 + pytest）。
+3. 按 CI 报错逐轮修，共 5 轮才绿（详见下表）。
+
+### 逐轮失败与实际原因
+
+| 轮次 | 现象 | 真实原因 | 修法 |
+| --- | --- | --- | --- |
+| 1 | `ios-build` 编译失败 | `PrincessARViewModel.swift:42` 造 `ARSceneManager()` 时撞 main-actor 隔离 | `ARSceneManager.init()` 改 `nonisolated` |
+| 1 | `validate` 失败 | 干净 clone 里三份 `local_only` 素材（原始 zip / sample.mp4 / placeholder usdz）不存在，校验和无法核 | `validate_assets.py` 引入 `local_only` 语义：缺失只 warn，并给三份授权记录加 `local_only` + 原因 |
+| 2 | 4 个编译错误 | iOS 17 SDK 差异：`AnimationResource.name` 是 `String?`、`Entity(named:in:)` 是 iOS 18 API、`CGFloat` 传不进 `Float` 参数 | `compactMap(\.name)`；改 `Entity.load(named:in:)`；`.floatValue` |
+| 3 | 主目标过了，测试目标编不过 | `PrincessAssetTests` 同样用了 `Entity(named:)` 与可选 `.name` | 整文件改写为同步 `Entity.load` + `compactMap(\.name)` |
+| 4 | 64 条全跑，3 条断言失败 | ①`AudioManager.playMusic` 开头会先 `backend.stop()`，`stopCount` 天然是 2 不是 1；②`DanceCatalogTests` 还断言"2 条舞蹈"，而清单裁剪后只剩 1 条（过期断言）；③USDZ 里的动画在 RealityKit 侧名字是 `global scene animation` / `default subtree animation`，不是 Blender 的 clip 名 | ①测试改为先断言前置 stop、末尾再断言 2；②断言 1 条并补查 `motionName`；③改成"动画非空 + `playAnimation` 能建出 controller"，名字只打印 |
+| 5 | 1 条失败：`isPlaying` 为 false | `AnimationPlaybackController.isPlaying` 要实体进了 scene 才为 true，离线加载不成立 | 去掉 `isPlaying` 断言，保留 controller 创建 + `stop()` |
+
+### 最终结果
+
+- `ios-build`：**BUILD SUCCEEDED + TEST SUCCEEDED**，`Executed 64 tests, with 1 test skipped and 0 failures`（run 50617253823）。
+- `validate`：success。
+- 唯一 skip：`ARSessionControllerTests.testPauseBroadcastsEventWhenRunning` —— 明写 `requires real device with AR capabilities`，属设计内跳过，不是掩盖失败。
+- 顺手清掉 `PrincessARViewModel` 两处 `result of 'try?' is unused` 警告（`_ = try? princess.playIdle()`）。
+
+### 本轮暴露的问题（已记录，不粉饰）
+
+- 之前 `docs/reference_alignment.md` 里"Swift 未编译"的行不成立了：代码现在真编译、真跑 64 条测试；但**模拟器绿不等真机可用**，AR 跟踪类行为仍未验收。
+- CI 的 Python 覆盖面弱于本机：`assets/intermediate/` 被 gitignore，干净 clone 里依赖报告的 pytest 用例会 skip。
+- 仍有 `PrincessController` 在 async 上下文里用同步 `Entity.load` 的警告：iOS 17 SDK 没有 async 版 `Entity(named:in:)`，这是有意保留的取舍（代价是可能阻塞主线程，真机验收时要留意首帧卡顿）。
+
+### 下一轮
+
+1. 真机验收（唯一没被 CI 替代的那一块）：iPhone 上跑平面检测 / 0.06 缩放后的真人比例 / 定位漂移 / 手势体感。
+2. 补 §4.2 idle/walk 与 §4.4 音乐（需要 CC0 资源 + 授权记录），补齐后在同一套 Blender 命令上烘焙。
+3. 与用户确认私有仓库内含"授权未知 PMX 及其派生 USDZ"是否可以接受，或改为不进 git 的 local_only 方式。

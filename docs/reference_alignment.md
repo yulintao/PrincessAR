@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | iOS 原生（Swift/SwiftUI/ARKit/RealityKit/AVFoundation/XCTest），不引入 Unity/Unreal | ✅ | `ios/PrincessAR/`，`Core/AR`、`Core/Animation`、`Core/Audio`、`UI` |
 | Blender + MMD Tools + Python + PMX/VMD/USD/USDZ | ✅ | `tools/mmd_import`、`tools/motion_conversion`、`tools/usd_export`，全部真素材跑通 |
-| Git + GitHub Actions + macOS Runner | 🟡 | `.github/workflows/validate.yml`（Linux 跑 pytest）与 `ios-build.yml`（macos-latest，xcodegen + build + test）已写好；**从未真正跑过**，仓库也还没有 remote |
+| Git + GitHub Actions + macOS Runner | ✅ | 私有仓库 `github.com/yulintao/PrincessAR`；`validate.yml`（Linux + Python 3.12）与 `ios-build.yml`（macos-latest，xcodegen + build + test）均已在 Actions 上真实运行，最新一轮 `BUILD SUCCEEDED` + `TEST SUCCEEDED`，64 条 XCTest / 1 skip / 0 失败（run 50617253823） |
 | 每个阶段通过测试和验收才能进下一阶段 | ✅ | `docs/progress.md` 逐轮记录，`pytest tests/python` 45 项全绿 |
 | 不能用预渲染视频代替 AR | ✅ | `validate_assets.py` 有专项门禁：导出目录里出现任何视频即判失败 |
 
@@ -36,7 +36,7 @@
 | --- | --- | --- |
 | 4.1 ARKit World Tracking、水平平面检测、点击放置、重新放置、重置、会话异常恢复、权限与设备能力检测 | 🟡 | 代码齐（`ARSessionController`/`ARPlacementManager`/`ARSceneManager`/`ARAvailability`），单测覆盖状态与仲裁；**真机从未运行**，平面检测效果无法在 Windows 断言 |
 | 4.1 禁止用屏幕坐标代替真实 AR 定位 | ✅ | 放置走 raycast + ARAnchor，不用屏幕坐标叠加 |
-| 4.2 加载本地 USDZ、完整骨骼 | ✅ | `PrincessAnastasia.usdz`：772 关节、74,904 点、83,493 三角；`PrincessAssetTests` 装载断言（未编译） |
+| 4.2 加载本地 USDZ、完整骨骼 | ✅ | `PrincessAnastasia.usdz`：772 关节、74,904 点、83,493 三角；`PrincessAssetTests` 装载断言（已在 CI 模拟器上真实运行并通过：动画存在、包围盒 1.3–2.0 m） |
 | 4.2 Idle / Walk 动作 | ❌ | **没有 idle / walk 动作资源**。现实现是 `assetName = ""` → `stopAllAnimations()` 回 rest pose，**没有伪造一个待机动画**。要补齐必须另找 CC0 VMD 的 idle/walk 并重跑烘焙 |
 | 4.2 Dance 动作、动画切换、结束回 Idle | 🟡 | 烘焙进 USDZ 的 `Helltaker_like_dance_1min_1` 可播；清单只列这一条（不列没资源的按钮）。"结束回 Idle" 目前等价于回 rest pose |
 | 4.2 **模型资源与动画资源分离管理** | ❌ | 现状是"一个 USDZ 里同时装骨骼与动画"。RealityKit 对独立动画 USD 的绑定依赖关节名匹配，Blender 导出的独立 SkelAnimation 未经真机验证就不能算可用；因此**保留单文件，并在文档里明确这是与参考实现的偏离**，待真机能验证独立动画后再拆 |
@@ -79,7 +79,7 @@
 | --- | --- | --- |
 | P0 环境检查 | ✅ | `assets/intermediate/reports/p0_environment.json`：Win11 LTSC 26100、Python 3.13.12、Blender 5.3.1、MMD Tools 4.5.14、Git 2.54.0；**没有 xcodebuild** |
 | P1 资源转换工具 | ✅ | 真 PMX + 真 VMD 全链路打通，39→45 项 pytest |
-| P2 iOS AR MVP | 🟡 | 代码 + 7 个 XCTest 文件（约 52 条）+ 2 条资源装载断言已写完；**从未编译**，真机验收未做 |
+| P2 iOS AR MVP | 🟡 | 9 个 XCTest 文件共 64 条，已在 GitHub Actions 的 macOS 模拟器上真编译真跑（1 条真机用例按设计 skip）；**真机验收仍未做**，这是它还是 🟡 的唯一原因 |
 | P3 马车入场 | 🟡 | 状态机 + 单测完成；资源与动画为 0，画面未实现 |
 | P4 产品完善 | ❌ | 依赖 P3 |
 | P5 发布准备 | ❌ | 依赖 P2 真机 + 授权确认（当前 `release_blocking` 未解除） |
@@ -89,13 +89,13 @@
 | 要求 | 状态 | 说明 |
 | --- | --- | --- |
 | Python：PMX/VMD 解析、模型完整性、贴图路径、骨骼映射、帧数、USD 解析、授权检查 | ✅ | `pytest tests/python` 45 passed（含 `usd_validate_*` 采样闸门、调色板合法性、视频门禁） |
-| iOS：场景初始化、模型加载、动画资源、状态切换、手势、音频、重置 | 🟡 | 用例已写（`Tests/` 9 个文件），**未编译未运行** |
+| iOS：场景初始化、模型加载、动画资源、状态切换、手势、音频、重置 | ✅ | `Tests/` 9 个文件 64 条在 CI macOS runner 上全部执行（`TEST SUCCEEDED`）；AR 跟踪本身仍只能靠真机 |
 | 真机：平面检测、比例、定位稳定性、旋转/缩放、舞蹈、流畅度、长时间稳定 | ❌ | 无设备 |
 | 不能把 Windows/模拟器结果标成真机通过 | ✅ | `docs/testing.md` 明确分区；`scripts/ios_test.sh` 在 Windows 直接 `exit 3` 而不是假装通过 |
 
 ## 8. 已知阻塞与前置条件（按解除顺序）
 
-1. **macOS/Xcode 环境**：决定 P2 能否从"代码"变成"工程"，也决定 4.2 的动画资源分离与 5.4 的真机验证能不能做。
+1. **真机 iPhone**：CI 已给出"能编译、64 条测试能跑"，但 4.2 的动画资源分离取舍与 5.4 的真机验证仍必须上真机才能定。
 2. **iPhone 真机**：决定 AR 体感、比例、稳定性、手势冲突的最终判定。
 3. **公主 PMX 授权**：决定能否进发布包（当前只能本地验证）。
 4. **缺的资源**（idle/walk VMD、舞蹈音乐、马车、马匹）：决定 P2 的"音乐同步/待机"和 P3 的画面。
