@@ -53,7 +53,8 @@ final class CarriageControllerTests: XCTestCase {
         let door = try XCTUnwrap(root.findEntity(named: CarriageNode.door.rawValue))
 
         let pose = CarriagePose(offset: SIMD3<Float>(-2, 0.15, 1.35),
-                                wheelSpin: 2.0, doorAngle: -1.2, isParked: false)
+                                wheelSpin: 2.0, doorAngle: -1.2,
+                                distance: 2.0, isParked: false)
         controller.apply(pose, origin: .zero)
 
         XCTAssertEqual(root.position.x, -2, accuracy: 1e-4)
@@ -74,8 +75,8 @@ final class CarriageControllerTests: XCTestCase {
         let leg = try XCTUnwrap(root.findEntity(named: CarriageNode.horseLegFrontLeft.rawValue),
                                 "马匹左前腿必须是独立 pivot")
         let tail = try XCTUnwrap(root.findEntity(named: CarriageNode.horseTail.rawValue))
-        var pose = CarriagePose(offset: .zero, wheelSpin: 0, doorAngle: 0, isParked: false)
-        pose.distance = 2.0
+        let pose = CarriagePose(offset: .zero, wheelSpin: 0, doorAngle: 0,
+                                distance: 2.0, isParked: false)
 
         let horse = HorsePose(legFrontLeft: 0.3, legFrontRight: -0.3,
                               legRearLeft: -0.3, legRearRight: 0.3,
