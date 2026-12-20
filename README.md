@@ -89,6 +89,20 @@ brew install xcodegen
 
 Windows 上 `scripts/ios_test.sh` 会直接 `exit 3`，不会假装构建。CI 用 `.github/workflows/ios-build.yml`（macos-latest，先 `xcodegen generate` 再 build+test）。
 
+### 拿到一个能跑的 App
+
+CI 每轮都会产出一个**模拟器可安装包**（artifact `princessar-simulator-app`）：
+
+```bash
+gh run download <run-id> -n princessar-simulator-app -D dist
+unzip dist/PrincessAR-simulator.zip            # -> PrincessAR.app
+xcrun simctl boot "iPhone 16"                  # 或在 Xcode 里开 Simulator
+xcrun simctl install booted PrincessAR.app
+xcrun simctl launch booted com.princessar.app
+```
+
+模拟器里 AR 会话不可用（`ARWorldTrackingConfiguration.isSupported == false`），App 会走"AR 不可用"的兜底分支并弹提示——这是设计好的行为，**不是崩溃**。要看真实 AR 必须装到 iPhone：用 `./scripts/ios_test.sh device`（需 Apple 开发者签名，免费 Apple ID 也可以，但只能在有 Xcode 的 Mac 上做）。
+
 角色模型 `ios/PrincessAR/Resources/PrincessAnastasia.usdz`（10.76 MB）由用户自备的 PMX 转换而来：828 骨 → 772 关节、74,904 点 / 83,493 三角、60 s 舞蹈烘焙进同一 stage（15 fps、901 采样），39 个材质带 `UsdPreviewSurface` 平涂色。它**没有原作者的贴图**（用户只提供 `.pmx`），配色是本项目自绘的"冰之公主"平涂方案（`tools/mmd_import/flat_palette.json`），也没有授权说明，因此只能用于本地技术验证，不能进发布包；详见 `docs/progress.md` 轮次 3–4。
 
 自建人形 rig 只留在 `assets/export/samples/humanoid_dance.usdz` 当流水线测试夹具（`assets/licenses/internal_humanoid_placeholder.json`）。

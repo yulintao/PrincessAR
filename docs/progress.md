@@ -367,3 +367,54 @@ Windows 上没有 Xcode GUI，`.xcodeproj` 是二进制形态的工程文件，�
 1. 真机验收清单（平面检测 / 0.06 缩放后的真人比例 / idle 与 walk 的观感 / 转身与位移）。
 2. §4.5 马车与马匹画面、§4.6 音乐控制 UI（音量、淡入淡出、随动作暂停）。
 3. 与用户确认：仓库内"授权未知 PMX 及其派生 USDZ"是否可接受；动作文件要不要再迭代一版更自然的节奏。
+
+---
+
+## 轮次 8（2026-12-20）：把 P3 的画面接上，并产出"真的能装进模拟器的 .app"
+
+**触发**：用户要求"一直持续渲染，直到一个完整可以运行的 app"。
+
+### 马车：积木模型 + 由 App 驱动，而不是烘焙动画
+
+没有授权明确的马车素材，所以用 `tools/usd_export/make_carriage.py` 程序化搭了一辆积木马车（34,470 B 的 USDZ、约 2.7k 三角）：车身、顶棚、4 个带轮毂的车轮、两根辕杆、两个灯笼，外加一个**独立铰链的车门**节点。
+
+关键决定：**不烘焙动画**。节点名就是接口——`Body / Roof / Wheel_FL / Wheel_FR / Wheel_RL / Wheel_RR / Door / Shaft_L / Shaft_R / Lantern_L / Lantern_R`。车轮绕本地 X 轴转、车门绕本地 Z 轴开，全部由 App 每帧写变换，因此：
+
+- 不需要再和 Blender"一个物体只能导一条动画"的限制纠缠；
+- 车轮转速天然和行驶距离一致（转角 = 行程 ÷ 半径），不会出现"轮子空转"；
+- 节点名有测试锁死，名字漂移会直接红。
+
+### 运动学抽成纯函数
+
+`Features/Carriage/CarriageMotion.swift` 把 `(阶段, 阶段内进度)` 映射成 `CarriagePose`（位移 / 车轮转角 / 车门角 / 是否停稳），不 import RealityKit 实体类型，因此可以在模拟器里逐帧断言：
+
+- approach 阶段吃掉 75% 行程、braking 吃掉剩下 25%，两者都是三次缓出——靠近观众时速度已很低，"缓缓停下"而不是"硬刹"；
+- 到站时位移正好归零；
+- 车门只在 `doorOpening` 之后才开，被打断立刻关门回 0；
+- 公主下车的位移从车门线性走到自己的站位，**阶段结束时偏移归零**（否则她会站歪）。
+
+`CarriageController` 只做"把数字写进 RealityKit 变换"，装载时校验 11 个契约节点，缺失就抛 `nodesMissing` 而不是静默跑。
+
+### 入场接线
+
+`PrincessARViewModel` 里：`startEntrance()` 只在 `.idle` 且入场没在跑时可用（`canStartEntrance`），装载马车 → 根锚点挂载 → 状态机 `.entering` → 30 Hz `Timer` 驱动 `entranceMachine.advance(by:)` → 每帧写姿态。`abortEntrance()` 覆盖重置/切后台/报错：停表、关门、公主回位、状态回 `.idle`。演完自动 `princessArrived → .idle`。
+
+### §4.6 音乐控制
+
+- `AudioManager.setVolume` 会**记住**音量（`storedVolume`），下次 `playMusic` 用这个值，避免用户调低后一跳回 1.0；
+- HUD 里音乐开启时出现音量滑杆，关闭时收起（不常态占地方）；
+- `toggleMusic` 重新打开时，若正在跳舞会把伴奏接回来，而不是留下一个不响的开关。
+
+### 可运行产物
+
+CI 的 `ios-build` 现在会额外产出一个**模拟器 .app 包**（artifact `princessar-simulator-app`，`PrincessAR-simulator.zip`，13.9 MB），`xcodebuild` 用 `-derivedDataPath build` 保证路径可预期，`ditto` 打包保留资源分支。
+
+- 跑完：`Executed 85 tests, with 1 test skipped and 0 failures`，**BUILD SUCCEEDED + TEST SUCCEEDED**（run 50627933094）。
+- 新增 14 条测试：`CarriageMotionTests`(6)、`CarriageControllerTests`(4)、`PrincessARViewModelTests`(4)。
+
+### 仍然不算"完整"的部分（如实列）
+
+1. **马匹**没做：§4.5 要求"马匹奔跑"，现在只有辕杆和车轮。马匹要另做一个带腿部循环动作的模型，工作量与 idle/walk 相当。
+2. **不是签名的 .ipa**：模拟器 .app 可以在 Mac 的 Simulator 里直接跑；装到真 iPhone 需要开发者签名（免费 Apple ID 也行，但必须在有 Xcode 的机器上做）。
+3. 真机 AR 仍未验收：平面检测、比例、定位漂移、入场观感都只有模拟器证据。
+4. 马车是积木画质，不是"美术级马车"。
