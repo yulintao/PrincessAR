@@ -1,0 +1,24 @@
+{
+  "id": "candidate_vroid_hub",
+  "name": "VRoid Hub sample / downloadable VRM avatars",
+  "type": "character",
+  "format": "VRM",
+  "source_url": "https://hub.vroid.com/",
+  "source_platform": "VRoid Hub",
+  "author": "various",
+  "license": "per-model (varies, often CC0 or CC-BY)",
+  "license_url": "https://hub.vroid.com/",
+  "license_evidence": "Per-model license is shown after signing in; the download action requires a VRoid account",
+  "attribution_required": null,
+  "commercial_use": null,
+  "modification_allowed": null,
+  "redistribution_allowed": null,
+  "download_status": "blocked",
+  "download_blocker": "Model download requires a VRoid account login; no automated download attempted.",
+  "files": [],
+  "notes": [
+    "VRM would need an extra VRM -> glTF -> USD step (three-vrm / glTF-Blender-IO round trip), which is acceptable but unverified.",
+    "Recommended path if the user wants a CC0 anime avatar: sign in, export VRM to disk, then hand the file to this pipeline."
+  ],
+  "usage_in_project": "Candidate princess source, pending user action"
+}

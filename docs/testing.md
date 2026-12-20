@@ -1,0 +1,65 @@
+# 测试策略与执行记录
+
+## 1. 分层
+
+| 层 | 工具 | 位置 | Windows 可跑 |
+| --- | --- | --- | --- |
+| 解析单元 | pytest | `tests/python/` | ✅ |
+| 授权/清单门禁 | pytest + `validate_assets.py` | `tests/python/test_license_registry.py` | ✅ |
+| 流水线集成 | `scripts/convert_assets.py`（真实 Blender 无头） | 报告 `assets/intermediate/reports/` | ✅ |
+| iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ❌ 需 macOS |
+| 真机验收 | 手工清单 + 日志 | `docs/testing.md` 第 5 节 | ❌ 需 iPhone |
+
+## 2. Python 测试（当前 28 项全绿）
+
+```powershell
+e:\ProgramData\miniconda3\python.exe -m pytest tests\python -q
+```
+
+覆盖：
+
+- `test_mmdfile_pmx.py`：PMX 头（版本/编码/第 9 字节 0x08）、顶点 20 / 三角 16 / 骨骼 3、骨骼名非空、材质引用贴图且**真实落盘**、非法文件抛 `ParseError`。
+- `test_mmdfile_vmd.py`：VMD 签名与模型名、帧区间与时长（1801 帧 ≈ 60 s @30 fps）、完整舞蹈≥40 轨 / ≥15 根标准人形骨骼 / 含 `グルーブ` / 含 `ＩＫ` 骨、匹配率语义（气球 vs 舞蹈必须 <0.2，不允许"假匹配"）、非法文件抛错。
+- `test_license_registry.py`：每条记录有来源与许可、权限是三态布尔、已下载素材文件存在且 sha256 一致、未下载素材不得声明文件、发布门禁会拒绝非商用素材、manifest 与记录一一对应、5 份流水线报告全绿且无 failed_checks、USDZ 是 zip 容器、**导出目录里禁止出现任何预渲染视频**。
+
+## 3. 流水线集成测试（真素材、真 Blender）
+
+```powershell
+e:\ProgramData\miniconda3\python.exe scripts\convert_assets.py `
+  --pmx "assets\source\motions\Helltaker_CC0\Balloon\Balloon.pmx" `
+  --vmd "assets\source\motions\Helltaker_CC0\Balloon\Balloon_shake.vmd" `
+  --name balloon --out-dir "assets\export\samples"
+```
+
+判定标准：四段全部 `ok`，`convert_balloon.json.status ∈ {passed, passed_with_warnings}`，且 `usd_validate` 报告的 `animation_present`、`frame_span_matches` 均为 `true`（否则说明动画没真导出去）。
+
+## 4. iOS 单元测试（P2 起，XCTest）
+
+| 用例 | 断言 |
+| --- | --- |
+| AR 会话初始化 | `ARSessionController.startSession()` 后 state 进入 `detecting`，配置为 world tracking + horizontal plane |
+| 模型装载 | `PrincessController.loadModel()` 成功后实体存在且关节数 > 0；资源缺失时抛明确错误 |
+| 动画装载 | `AnimationManager.getAvailableAnimations()` 含 idle/dance；装载失败不静默 |
+| 状态迁移 | `loading→detecting→ready→placed→idle→dancing→idle` 合法；`dancing→placed` 非法时被拒绝并记日志 |
+| 手势仲裁 | 拖动不改尺寸、捏合不改朝向；`dancing` 下放置手势被忽略 |
+| 音频控制 | play/pause/resume/stop 与动画时间轴对齐（偏移 < 100 ms） |
+| 场景重置 | 重置后锚点清空、公主移除、状态回 `detecting` |
+
+在模拟器只能验证"逻辑与状态机"，AR 跟踪相关断言必须真机。
+
+## 5. 真机验收清单（必须逐条打勾并留日志）
+
+1. 冷启动 → 进入 AR，平面检测提示出现 → 检出平面
+2. 点击放置：公主落在地面，比例接近真人（1.5 m 量级），无浮空/陷地
+3. 绕手机走一圈：公主保持世界位置，漂移 < 一个公主身宽的 1/10
+4. 单指旋转：绕自身 Y 轴，360° 无跳变
+5. 双指缩放：等比，最小/最大有夹紧
+6. 播放舞蹈：动作连贯无抖动，音乐同步，结束自动回 idle
+7. 连播 10 分钟 + 反复放置/重置：无崩溃、无内存暴涨、无追踪崩溃
+8. 遮挡场景走查：走近/走远、快速移动、光照变化下播放稳定性
+
+每条必须记录：设备型号 / iOS 版本 / 是否发热掉帧 / 观察到的具体现象。**未执行=未验证，不得写"通过"。**
+
+## 6. 失败与阻塞的写法
+
+不允许"大概能跑"。一律按：`现象 → 复现步骤 → 报告路径 → 已排除的原因 → 下一步`。

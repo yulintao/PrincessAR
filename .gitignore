@@ -1,0 +1,34 @@
+# --- PrincessAR .gitignore ------------------------------------------------
+# Blender / Python
+*.blend1
+*.blend2
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+assets/vendor/
+assets/intermediate/
+
+# Raw downloaded sources stay out of git: they are large and their licences
+# live in assets/licenses/*.json with recorded checksums. Re-download or keep
+# them locally. (Track small, redistributable samples explicitly if needed.)
+assets/source/**/*.zip
+assets/source/**/*.mp4
+
+# Converted artifacts are build outputs, not sources.
+assets/export/**/*.usdc
+assets/export/**/*.usdz
+
+# macOS / Xcode
+.DS_Store
+ios/PrincessAR.xcodeproj/xcuserdata/
+ios/PrincessAR.xcodeproj/project.xcworkspace/xcuserdata/
+ios/build/
+DerivedData/
+*.xcuserstate
+
+# Editors
+.vscode/
+*.swp
+Thumbs.db

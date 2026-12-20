@@ -1,0 +1,24 @@
+{
+  "id": "candidate_alicia_solid",
+  "name": "Alicia Solid (ニコニ立体ちゃん) — official free MMD/Unity character",
+  "type": "character",
+  "format": "PMX / FBX (package)",
+  "source_url": "https://3d.nicovideo.jp/works/td14712",
+  "source_platform": "niconico 3D (ニコニ立体)",
+  "author": "ニコニコ / Dwango (official distribution)",
+  "license": "official free distribution terms (see work page)",
+  "license_url": "https://3d.nicovideo.jp/works/td14712",
+  "license_evidence": "Work page reports data-is-downloadable=\"true\" but the download action requires a signed-in niconico account",
+  "attribution_required": true,
+  "commercial_use": null,
+  "modification_allowed": null,
+  "redistribution_allowed": null,
+  "download_status": "blocked",
+  "download_blocker": "Download requires signing in to a niconico account. Project rules forbid bypassing login or access restrictions, so no automated attempt was made.",
+  "files": [],
+  "notes": [
+    "A second page (https://3d.nicovideo.jp/works/td32797) offers a VRM build.",
+    "This is the best-known officially free anime character and would be a strong princess placeholder, but only the account owner may download it."
+  ],
+  "usage_in_project": "Candidate princess stand-in, pending user action"
+}

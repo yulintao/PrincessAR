@@ -1,0 +1,62 @@
+name: validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  python-and-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip pytest
+
+      - name: Asset licence gate + manifest
+        run: python scripts/validate_assets.py
+
+      - name: Python tests (PMX/VMD parsing, bone mapping, licences)
+        run: python -m pytest tests/python -q
+
+      - name: Asset discovery scan (should report no unregistered files)
+        run: python tools/asset_discovery/scan_assets.py
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: princessar-reports
+          path: |
+            assets/intermediate/reports/
+            assets/manifest.json
+          if-no-files-found: warn
+
+  # Blender conversion runs on a self-hosted Windows machine (Blender 5.3 +
+  # MMD Tools + pxr are installed there). It is skipped, not faked, when the
+  # runner is unavailable.
+  blender-conversion:
+    if: ${{ vars.PRINCESSAR_BLENDER_RUNNER != '' }}
+    runs-on: ${{ vars.PRINCESSAR_BLENDER_RUNNER }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Convert CC0 sample (PMX -> VMD bake -> USDZ -> validate)
+        shell: pwsh
+        run: |
+          python scripts/convert_assets.py `
+            --pmx "assets/source/motions/Helltaker_CC0/Balloon/Balloon.pmx" `
+            --vmd "assets/source/motions/Helltaker_CC0/Balloon/Balloon_shake.vmd" `
+            --name balloon --out-dir "assets/export/samples"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: princessar-conversion-reports
+          path: assets/intermediate/reports/
+          if-no-files-found: warn

@@ -1,0 +1,104 @@
+# 进度记录（progress）
+
+> 规则：这里只写**已经跑出来、有报告支撑**的结果。未执行的功能一律写"未验证"。每轮结束必须更新本文件。
+
+## 轮次 1 — P0 + P1 准备工作（2026-12-20）
+
+状态：**P0 通过；P1 工具链全部通过；P1 的"完整人形角色转换"被素材来源阻塞，等用户确认。**
+
+### P0 环境检查（实跑，报告 `assets/intermediate/reports/p0_environment.json` → `passed`）
+
+| 项 | 实测值 | 判定 |
+| --- | --- | --- |
+| 操作系统 | Windows 11 企业版 LTSC 10.0.26100 x64 | ✅ |
+| 磁盘可用 | 80.1 GB | ✅ |
+| Python（独立） | 3.13.12 @ `E:\ProgramData\miniconda3\python.exe` | ✅ |
+| Blender | 5.3.1 @ `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` | ✅ |
+| MMD Tools | 4.5.14（extension 格式） | ✅ 可用 |
+| Blender 内 OpenUSD | `pxr` 可用 | ✅ |
+| Git | 2.54.0.windows.1 | ✅ |
+| VS Code | `E:\program install\Microsoft VS Code\bin\code.cmd` | ✅（不在 PATH，脚本已自动探测） |
+| 网络 | github / pypi / extensions.blender.org 均可达 | ✅ |
+| macOS / Xcode | 无（`xcodebuild` 不存在） | ⚠️ 已知阻塞：iOS 编译须换 macOS 或 CI runner |
+
+**已解决的技术阻塞**：MMD Tools 启用时报 `No module named 'opencc'`。根因是 mmd_tools 用 `OpenCC(<addon>/data/opencc/t2jp)` 配置路径调用，C++ 版 opencc 不兼容；改用 addon 自带 `opencc_python_reimplemented-0.1.7` wheel 装进 `assets/vendor/blender_py313`，脚本内 `sys.path.insert` 后启用。另修正顺序 bug：`read_factory_settings` 会注销插件，必须先 reset 再 enable。
+
+### P1 资源转换工具（全部实跑）
+
+| 工具 | 作用 | 样本结果 |
+| --- | --- | --- |
+| `tools/setup/check_environment.py` | P0 报告 | `passed` |
+| `tools/asset_discovery/scan_assets.py` | 扫描未登记素材 | `passed`（未登记 0） |
+| `tools/validation/mmdfile.py` | 纯 Python PMX/VMD 解析 | 真实文件解析通过 |
+| `tools/validation/validate_assets.py` | 授权门禁 + 生成 manifest | `passed`（7 条记录：3 downloaded / 3 blocked / 1 rejected） |
+| `tools/mmd_import/import_pmx.py` | PMX 导入 + 结构检查 | `passed_with_warnings` |
+| `tools/motion_conversion/import_vmd.py` | VMD 导入 + 匹配 + 逐帧烘焙 | `passed` |
+| `tools/motion_conversion/analyze_dance.py` | 动作可行性预检 | `passed_with_warnings`（verdict `needs_humanoid_model`） |
+| `tools/usd_export/export_usd.py` | Blender → USDZ | `passed` |
+| `tools/validation/validate_usd.py` | pxr 结构校验 | `passed`（含 `skeleton_joint_samples` 硬检查） |
+| `tools/mmd_import/build_template_rig.py` | 生成米制人形验证骨架（非角色美术） | `passed`（54 骨骼 / 1.591 m） |
+| `scripts/convert_assets.py` | 四段一条命令 | `passed` |
+
+**端到端实测数字（真实 CC0 素材）**
+
+| 样本 | 关键数字 | 产物 |
+| --- | --- | --- |
+| 气球配件 + shake 动作 | 3 骨骼 / 20 顶点 / 16 三角面 / 贴图落盘 / 包围盒 0.1623 m（配件级，人形两条 warn 属预期）；烘焙 1803 帧 × 21 曲线 = 37863 keys；USDZ 中 `UsdSkel` 3 关节 + **1803 个 rotation 采样** | `assets/export/samples/balloon.usdz`（50.4 KB） |
+| 人形模板骨架 + 完整 CC0 舞蹈 | 54 骨骼 / 1.591 m / 52 条动作骨骼轨 **匹配率 1.0**；1802 帧 × 378 曲线 = **681,156 keys**；中间帧 48 根骨骼有非 rest 姿态；USDZ 中 `UsdSkel` 54 关节 + **3604 个关节采样（rotations+translations）**，时间轴 1–1802 | `assets/export/samples/humanoid_dance.usdz`（283.1 KB） |
+
+**过程中发现并修复的隐蔽 bug（重要）**：Blender 4.4+ 用 slotted（layered）action，`animation_data.action = action` 之后若**不设 `action_slot`**，动作不求值 → 姿态停在 rest pose → 导出得到一个**空的 SkelAnimation**，而导出阶段照样报成功。第一版 `validate_usd.py` 把 `blendShapeWeights` 的时间采样当成"动画存在"的证据，属于假阳性。
+
+三处修复：
+1. `import_vmd.py: bind_action_slot()` 显式绑槽，并新增 `action_slot_bound` 检查；
+2. `export_usd.py` 导出前预检"起止帧是否有非 rest 骨骼"，不过就 `failed`；
+3. `validate_usd.py` 单独检查 SkelAnimation 的 `rotations/translations` 采样（`skeleton_joint_samples`），不再接受 morph 采样冒充骨骼动画；并有 pytest 回归用例守住这条线。
+
+修复前后对比：修复前 `joint_samples = 0`（但 `status` 曾判 passed）；修复后气球 1803、人形 3604。
+
+**测试**：`pytest tests/python -q` → **34 passed**（PMX 解析 6 + VMD/骨骼映射 8 + 授权/流水线 20）。
+
+### 素材与授权（`assets/licenses/`，`assets/manifest.json` 已生成）
+
+- ✅ `cc0_helltaker_dance`：BowlRoll 243140「Helltakerダンスっぽい何か」，作者 DiSK，**CC0-1.0**，站内公开下载按钮（未绕登录），MD5 `42df2bd6…347a` 与站点公布值一致，SHA256 `E8A20C75…506E` 已记录。
+- ✅ `cc0_balloon_accessory`：同包气球配件 PMX + VMD + 贴图（**非角色**，无标准人形骨骼）。
+- ✅ `cc0_helltaker_package_docs`：readme / 强化学习式教学 mp4 / 手册（仅参考，不入包；`sample.mp4` 明确标记为预渲染参考，禁止当 AR）。
+- ⛔ `candidate_alicia_solid`（niconico td14712 / td32797）：可下载但**需登录** → 按规则未尝试。
+- ⛔ `candidate_vroid_hub`、`candidate_sketchfab_cc`：下载需账号/OAuth → 未尝试。
+- ❌ `candidate_rejected_public_repos`：GitHub 7 个仓库 + archive.org 均无可用 CC0 角色 PMX（只有 `CrystalCluster.pmx` 等非角色测试件）。
+
+### 舞蹈动作预检（`dance_analysis_Helltaker_like_dance_1min_1.json`）
+
+52 条骨骼轨、1801 帧（≈60 s @30 fps）、命中 **18/20** 标准人形骨骼、含 `グルーブ` 与 2 个 `ＩＫ` 骨、2 条表情轨。
+verdict = `needs_humanoid_model`：动作本身完全合格，但**没有可承载它的人形模型**，所以还不能宣称"舞蹈可播"。
+
+### 人形链路的技术验证（用自建骨架，非角色美术）
+
+为在不触碰"绕登录"红线的前提下验证"人形 + 完整舞蹈 → USDZ 动画"，新建 `tools/mmd_import/build_template_rig.py`，按舞蹈实际使用的 52 个骨骼名（含 `グルーブ`、`両目`、双手五指三节、`足ＩＫ`）+ 标准 ひざ 链，生成 1.591 m 米制骨架，每根骨配一个刚性 box 蒙皮（无贴图、无脸，明确定位为验证用 rig，不进发布包）。
+
+结果：匹配率 **1.0**（52/52）、1802 帧、378 条 fcurve、681,156 关键帧、中间帧 48 骨有姿态，USDZ 54 关节 + 3604 关节采样、时间轴 1–1802、283.1 KB。
+
+结论：**"人形骨骼 + 完整 VMD 舞蹈 + USDZ 骨骼动画"这一段技术链路已打通**；剩下的只是"换成一个有版权的公主美术模型"（同一条命令，换 `--pmx`）。
+
+### 本轮未做（明确不下结论）
+
+- ❌ iOS 工程与 Swift 代码（P2）：未开始。
+- ❌ 真机 AR 验收：无设备/无 Xcode，未执行。
+- ❌ 公主美术模型：素材缺（见下），当前用人形模板替代，不能当成产品素材。
+- ❌ 表情 morph 导出、马车/马匹资源：P3/P4 范围。
+
+### 阻塞与可执行替代方案
+
+**阻塞**：免登录、可商用、可再分发的公主 PMX 角色模型找不到。
+
+三条可行路径（需用户选一条）：
+
+1. **用户手动下载后交给流水线**：登录 niconico / VRoid Hub / Sketchfab 下载（例如官方 Alicia Solid、或 VRoid CC0 头像），把文件放到 `assets/source/princess/`，我这边只要一条命令就能跑完 PMX→USDZ 并出报告。（VRM 需先过 glTF→Blender，属新增小工具，可加。）
+2. **用户提供自有/已购模型**（含授权说明）：最稳，版权链清晰。
+3. **先用"标准人形模板"验证完整链路**：✅ 本轮已做，见上文"人形链路的技术验证"。角色美术留到用户给素材后替换，替换成本 = 换一个 `--pmx` 参数。
+
+### 下一轮任务清单（等确认）
+
+- [ ] 用户拍板公主素材路径（1 / 2）
+- [ ] 换真实公主模型跑完整转换，产出 `princess.usdz` + `dance/helltaker_like.usdz` 与验收报告
+- [ ] 建立 Xcode 工程骨架（P2 起点），实现 ARSession + 平面检测 + 放置 + 旋转 + 缩放 + Idle/Dance + 音乐 + 重置
+- [ ] 真机跑通一次 RealityKit 播放（这是 USDZ 的最终验收线）

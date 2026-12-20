@@ -1,0 +1,34 @@
+{
+  "id": "cc0_balloon_accessory",
+  "name": "Balloon accessory model (ふきだし) + shake motion",
+  "type": "character_accessory",
+  "format": "PMX + VMD",
+  "source_url": "https://bowlroll.net/file/243140",
+  "source_platform": "BowlRoll",
+  "author": "DiSK",
+  "author_url": "https://bowlroll.net/user/45057",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "license_evidence": "readme.txt inside the package states CC0 1.0 Universal",
+  "attribution_required": false,
+  "commercial_use": true,
+  "modification_allowed": true,
+  "redistribution_allowed": true,
+  "download_status": "downloaded",
+  "download_method": "public download button on BowlRoll (no login, no access-control bypass)",
+  "download_date": "2026-12-20",
+  "package_sha256": "E8A20C756AE96054C98632B3AC064F0426B2AB9218DB9DDE28EC9D06B414506E",
+  "package_md5": "42df2bd6008bfac18d033b655108347a",
+  "source_published_md5": "42df2bd6008bfac18d033b655108347a",
+  "checksum_verified": true,
+  "files": [
+    "assets/source/motions/Helltaker_CC0/Balloon/Balloon.pmx",
+    "assets/source/motions/Helltaker_CC0/Balloon/Balloon_shake.vmd",
+    "assets/source/motions/Helltaker_CC0/Balloon/tex_emotion.png"
+  ],
+  "notes": [
+    "Small accessory model (20 vertices, 3 bones, 9 morphs) used to prove the complete PMX -> USDZ pipeline on real, license-clean MMD data.",
+    "It is NOT the princess: it has no humanoid skeleton, so it cannot carry the dance motion."
+  ],
+  "usage_in_project": "P1 end-to-end pipeline fixture"
+}

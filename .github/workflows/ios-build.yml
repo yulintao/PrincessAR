@@ -1,0 +1,53 @@
+name: ios-build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-build.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available | head -20
+
+      - name: Detect Xcode project
+        id: probe
+        run: |
+          if [ -d "ios/PrincessAR.xcodeproj" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::iOS project not generated yet (P2). Nothing to build; not reporting a fake success."
+          fi
+
+      - name: Build (skip when the project does not exist yet)
+        if: steps.probe.outputs.present == 'true'
+        run: |
+          xcodebuild -project ios/PrincessAR.xcodeproj -scheme PrincessAR \
+            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            CODE_SIGNING_ALLOWED=NO build | xcbeautify || \
+          xcodebuild -project ios/PrincessAR.xcodeproj -scheme PrincessAR \
+            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Unit tests (simulator only; on-device acceptance is manual)
+        if: steps.probe.outputs.present == 'true'
+        run: |
+          xcodebuild test -project ios/PrincessAR.xcodeproj -scheme PrincessAR \
+            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Note on acceptance scope
+        run: echo "Simulator results do not count as on-device acceptance (see docs/testing.md)."

@@ -1,0 +1,32 @@
+{
+  "id": "cc0_helltaker_package_docs",
+  "name": "Package documentation, groove-bone manual and reference video",
+  "type": "documentation",
+  "format": "txt / jpg / mp4",
+  "source_url": "https://bowlroll.net/file/243140",
+  "source_platform": "BowlRoll",
+  "author": "DiSK",
+  "author_url": "https://bowlroll.net/user/45057",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "license_evidence": "Same CC0 1.0 package as cc0_helltaker_dance; the readme is the licence evidence itself",
+  "attribution_required": false,
+  "commercial_use": true,
+  "modification_allowed": true,
+  "redistribution_allowed": true,
+  "download_status": "downloaded",
+  "download_method": "public download button on BowlRoll (no login, no access-control bypass)",
+  "download_date": "2026-12-20",
+  "files": [
+    "assets/source/motions/Helltaker_CC0/readme.txt",
+    "assets/source/motions/Helltaker_CC0/sample.mp4",
+    "assets/source/motions/Helltaker_CC0/グルーブボーン追加マニュアル_How_to_Add_a_Groove_Bone/グルーブボーン必須_Groove_Bone_Required.mp4",
+    "assets/source/motions/Helltaker_CC0/グルーブボーン追加マニュアル_How_to_Add_a_Groove_Bone/グルーブボーン追加マニュアル_How_to_Add_a_Groove_Bone.jpg",
+    "assets/source/motions/Helltaker_CC0/グルーブボーン追加マニュアル_How_to_Add_a_Groove_Bone/グルーブボーン追加マニュアル_How_to_Add_a_Groove_Bone.txt"
+  ],
+  "notes": [
+    "sample.mp4 is a pre-rendered preview of the author's motion and is kept for reference only. It must never be shipped or used as an AR stand-in (project rule: no pre-rendered video masquerading as AR).",
+    "The groove-bone manual explains that MMD models need a グルーブ bone for this motion, which matters when mapping onto a humanoid princess rig."
+  ],
+  "usage_in_project": "Reference/licence evidence only, never shipped in the app bundle"
+}

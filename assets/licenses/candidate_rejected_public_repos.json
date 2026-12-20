@@ -1,0 +1,23 @@
+{
+  "id": "candidate_rejected_public_repos",
+  "name": "Public GitHub PMX repositories surveyed for a princess character",
+  "type": "character",
+  "format": "PMX",
+  "source_url": "https://github.com/",
+  "source_platform": "GitHub",
+  "author": "various",
+  "license": "mixed / repository plumbing only",
+  "license_url": "https://github.com/",
+  "license_evidence": "Repository code often MIT/Apache, but the bundled sample MMD assets stay under their original (usually restrictive) author terms",
+  "attribution_required": null,
+  "commercial_use": null,
+  "modification_allowed": null,
+  "redistribution_allowed": null,
+  "download_status": "rejected",
+  "download_blocker": "Surveyed Nuthouse01/PMX-VMD-Scripting-Tools, integraldx/PMXviewer, alloystorm/dvvr, AniPlotStudio/PMX-Viewer, benikabocha/saba, mrdoob/three.js and JiGuang283/VRMify: the only PMX files found are non-character test fixtures (CrystalCluster.pmx, 21.4 KB, CC-BY 4.0 but a crystal cluster, not a princess). Archive.org returned no CC0 character models.",
+  "files": [],
+  "notes": [
+    "Recorded so the search is not repeated blindly; a repository sample asset is also usually NOT licensed for redistribution, so it would fail the release gate even if a princess turned up."
+  ],
+  "usage_in_project": "Negative result, documented"
+}

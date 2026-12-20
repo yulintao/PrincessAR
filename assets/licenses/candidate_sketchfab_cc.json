@@ -1,0 +1,23 @@
+{
+  "id": "candidate_sketchfab_cc",
+  "name": "Sketchfab CC0/CC-BY anime princess characters",
+  "type": "character",
+  "format": "FBX / glTF / USDZ",
+  "source_url": "https://sketchfab.com/search?features=downloadable&licenses=322a749bcfa841b29dff1e8a1bb74b0b&type=models&q=anime%20princess",
+  "source_platform": "Sketchfab",
+  "author": "various",
+  "license": "per-model (downloadable + CC filter applied)",
+  "license_url": "https://sketchfab.com/",
+  "license_evidence": "Metadata is public, but downloading any model requires an authenticated Sketchfab session (OAuth)",
+  "attribution_required": null,
+  "commercial_use": null,
+  "modification_allowed": null,
+  "redistribution_allowed": null,
+  "download_status": "blocked",
+  "download_blocker": "Sketchfab requires OAuth sign-in for downloads; automated download would mean bypassing an access restriction, which the project rules forbid.",
+  "files": [],
+  "notes": [
+    "Sketchfab does offer genuinely CC0 rigged characters; the same manual hand-off path as VRoid Hub applies (user logs in, downloads, then converts)."
+  ],
+  "usage_in_project": "Candidate princess source, pending user action"
+}
