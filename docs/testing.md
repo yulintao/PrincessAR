@@ -10,7 +10,7 @@
 | iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ❌ 需 macOS |
 | 真机验收 | 手工清单 + 日志 | `docs/testing.md` 第 5 节 | ❌ 需 iPhone |
 
-## 2. Python 测试（当前 28 项全绿）
+## 2. Python 测试（当前 39 项全绿）
 
 ```powershell
 e:\ProgramData\miniconda3\python.exe -m pytest tests\python -q
@@ -78,8 +78,10 @@ e:\ProgramData\miniconda3\python.exe scripts\convert_assets.py `
 | `Tests/AudioManagerTests.swift` | play/pause/resume/stop、缺文件/缺后端/未播先续、`synchronizeAudio` 偏差 >100 ms 才纠偏 | 6 |
 | `Tests/PrincessControllerTests.swift` | 未装载时播动作报错、缩放夹紧 0.5–2.0、绕 Y 轴旋转累加、reset、舞蹈过渡、卸载清状态 | 7 |
 | `Tests/ARSessionTests.swift` | `ARAvailabilityEvaluator` 五态矩阵、不可用时 `startSession` 抛错、pause 幂等、错误广播、配置含 horizontal | 8（含 1 条真机 skip） |
+| `Tests/PrincessAssetTests.swift` | 真装载包内 `PrincessAnastasia.usdz`：①有动画且名字含 `Helltaker_like_dance_1min_1` ②包围盒高度 1.3–2.0 m（0.06 缩放是否真的变成米制真人比例）。模拟器可跑，但**不能当作真机验收** | 2 |
 
 设计约束：可测逻辑（状态机、手势仲裁、动画账本、音频、清单）一律走协议/闭包注入，不 import RealityKit 的重逻辑不进单测；`RealityKitPrincessAnimator` 通过 `entity` 注入让 `PrincessController` 能用空 `Entity` 测变换。
 
 **边界（必须如实写）**：模拟器上 `ARWorldTrackingConfiguration.isSupported == false`，所以 `startSession()` 在 CI 里走的是"拒绝启动并报错"分支，这验证的是**兜底逻辑**，不是 AR 跟踪本身。真机 AR 只能按第 5 节人工清单执行。
+
 

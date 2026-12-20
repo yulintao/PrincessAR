@@ -32,6 +32,7 @@ OPTION_CANDIDATES = [
     (("export_armatures", "export_skels"), True),
     (("only_deform_bones",), False),
     (("export_materials",), True),
+    (("export_shapekeys",), False),
     (("export_uvmaps",), True),
     (("export_normals",), True),
     (("export_meshes",), True),
@@ -56,7 +57,38 @@ def parse_args():
     parser.add_argument("--report", required=True)
     parser.add_argument("--keep-usdc", action="store_true", default=True)
     parser.add_argument("--frame-step", type=int, default=1)
+    # MMD rigs ship hundreds of physics/helper bones. They never deform, and
+    # sampling them every frame is what turns a 300 KB test rig into a 65 MB
+    # asset, so big models should be exported deform-only.
+    parser.add_argument("--only-deform-bones", action="store_true")
+    # Blender's exporter samples every frame in the range, so the only real lever
+    # on SkelAnimation size is the sample rate. --resample-fps 15 keeps the clip
+    # duration identical while halving the number of stored samples.
+    parser.add_argument("--resample-fps", type=float, default=None)
+    # MMD morphs can be hundreds of blendshapes over a 75k-point mesh; that alone
+    # outweighs the skeleton in a USDZ. AR MVP does not drive them, so they are
+    # opt-in.
+    parser.add_argument("--shape-keys", action="store_true")
     return parser, parser.parse_args(script_args)
+
+
+def resample_action(armature, old_fps, new_fps, scene):
+    """Retime baked keys so the clip keeps its duration at a lower fps."""
+    ratio = new_fps / old_fps
+    action = armature.animation_data.action if armature.animation_data else None
+    if action is None:
+        return 0
+    moved = 0
+    for fcurve in action.fcurves:
+        for key in fcurve.keyframe_points:
+            key.co.x = round(key.co.x * ratio)
+            key.handle_left.x = round(key.handle_left.x * ratio)
+            key.handle_right.x = round(key.handle_right.x * ratio)
+        moved += len(fcurve.keyframe_points)
+    scene.frame_start = max(1, int(round(scene.frame_start * ratio)))
+    scene.frame_end = max(scene.frame_start + 1, int(round(scene.frame_end * ratio)))
+    scene.render.fps = int(new_fps)
+    return moved
 
 
 def filtered_options(operator):
@@ -94,6 +126,15 @@ def run(args):
     report.metric("scene_fps", scene.render.fps)
     report.metric("frame_range", [scene.frame_start, scene.frame_end])
 
+    if args.resample_fps and args.resample_fps != scene.render.fps:
+        for arm in [o for o in bpy.data.objects if o.type == "ARMATURE"]:
+            keys = resample_action(arm, scene.render.fps, args.resample_fps, scene)
+            report.metric("resampled_keys", keys)
+        report.metric("resample_to_fps", args.resample_fps)
+        report.metric("resampled_frame_range", [scene.frame_start, scene.frame_end])
+        report.metric("clip_seconds", round(
+            (scene.frame_end - scene.frame_start + 1) / scene.render.fps, 3))
+
     meshes = mmd_env.mesh_objects()
     report.check("meshes_in_scene", len(meshes) > 0, {"count": len(meshes)},
                  severity="error")
@@ -128,6 +169,15 @@ def run(args):
     usdc_path = os.path.splitext(usdz_target)[0] + ".usdc"
 
     applied, unresolved, available = filtered_options(bpy.ops.wm.usd_export)
+    if args.only_deform_bones and "only_deform_bones" in applied:
+        applied["only_deform_bones"] = True
+    if args.shape_keys and "export_shapekeys" in applied:
+        applied["export_shapekeys"] = True
+    if args.frame_step > 1:
+        for name in ("export_frame_step", "export_animation_frame_step"):
+            if name in available:
+                applied[name] = args.frame_step
+                break
     report.metric("usd_export_options_applied", applied)
     report.metric("usd_export_options_unsupported", unresolved)
     if unresolved:

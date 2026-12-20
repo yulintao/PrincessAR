@@ -29,6 +29,12 @@ public final class RealityKitPrincessAnimator: PrincessAnimating {
 
     public func play(assetName: String, loops: Bool) -> Bool {
         guard let entity else { return false }
+        // 空 assetName = "回到静止姿态"，不是失败：真人公主模型里只有舞蹈动画，
+        // idle 就是停止播放后的 rest pose。
+        if assetName.isEmpty {
+            entity.stopAllAnimations()
+            return true
+        }
         guard let resource = Self.findAnimation(named: assetName, on: entity) else { return false }
         entity.playAnimation(resource, transitionDuration: 0.2, startsPaused: false)
         return true

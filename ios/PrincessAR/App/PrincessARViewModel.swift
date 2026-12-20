@@ -56,7 +56,7 @@ public final class PrincessARViewModel: ObservableObject {
             stopHook: { assetName in animator.stop(assetName: assetName) }
         )
         self.audioManager = AudioManager.live()
-        self.princess = PrincessController(modelName: "PrincessPlaceholder",
+        self.princess = PrincessController(modelName: "PrincessAnastasia",
                                            animationManager: animationManager,
                                            animator: animator)
 
@@ -131,15 +131,16 @@ public final class PrincessARViewModel: ObservableObject {
     }
 
     private func registerBuiltInClips() {
-        // 内建动作：idle 循环、walk（P3 马车入场后使用）。
+        // 内建动作：idle = 停止播放，回到模型自身静止姿态（真人公主模型里没有
+        // 单独的 idle 动画，assetName 为空表示"回到 rest pose"）；walk 留给 P3。
         animationManager.register(AnimationClip(name: "idle",
-                                                assetName: "idle",
+                                                assetName: "",
                                                 loops: true,
-                                                duration: 2.0))
+                                                duration: 0))
         animationManager.register(AnimationClip(name: "walk",
-                                                assetName: "walk",
+                                                assetName: "",
                                                 loops: true,
-                                                duration: 1.0))
+                                                duration: 0))
         for dance in dances {
             animationManager.register(AnimationClip(name: dance.id,
                                                     assetName: dance.motionName,

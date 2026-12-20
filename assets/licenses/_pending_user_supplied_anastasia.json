@@ -1,0 +1,43 @@
+{
+  "id": "user_supplied_anastasia_pmx",
+  "name": "安娜丝塔夏 / Anastasia (character model, form 1 & form 2)",
+  "type": "character",
+  "format": "PMX",
+  "source_url": "uploaded by the project owner in chat (aka.doubaocdn.com/s/X9dVE2ViPa and aka.doubaocdn.com/s/77Wxyscm98)",
+  "source_platform": "user upload",
+  "author": "unknown",
+  "author_url": "",
+  "license": "unknown",
+  "license_url": "",
+  "license_evidence": "none: the upload contains only the two .pmx files, with no readme, no author name, no license text and no readme.txt in the archive",
+  "attribution_required": null,
+  "commercial_use": false,
+  "modification_allowed": false,
+  "redistribution_allowed": false,
+  "download_status": "provided_by_user",
+  "download_method": "uploaded directly by the user in chat (no scraping, no access-control bypass)",
+  "download_date": "2026-12-20",
+  "release_blocking": true,
+  "files": [
+    "assets/source/princess/Anastasia.pmx",
+    "assets/source/princess/Anastasia_form2.pmx"
+  ],
+  "sha256": {
+    "Anastasia.pmx": "8A2E368A0ECB88A9437FF3825DAFDC08B1C96465D7DA2D77D867ACDDAA7C0581",
+    "Anastasia_form2.pmx": "5314FB27E37DA94746CBA0D70D6FA9F58248B9B9428065A1F02DF8D4744096C0"
+  },
+  "bytes": {
+    "Anastasia.pmx": 7847245,
+    "Anastasia_form2.pmx": 5752711
+  },
+  "missing_dependencies": [
+    "All 21 textures referenced by Anastasia.pmx (tex/颜.png, tex/髮.png, tex/裙.png, spa/jewel2.png, skin.bmp, toon_defo.bmp, ...) were not part of the upload; the model renders as an untextured white mesh until those files are supplied."
+  ],
+  "notes": [
+    "Licence status is unknown, so this model must NOT ship in a released build (release_blocking = true). It is used only for the local P1/P2 technical pipeline.",
+    "The owner must confirm author, licence and redistribution terms before this model or its converted USDZ can be published.",
+    "Two forms were supplied; form 1 (Anastasia.pmx) is the one converted so far.",
+    "The .pmx was renamed to ASCII filenames on import to keep tooling paths stable; checksums above prove the bytes were not altered."
+  ],
+  "usage_in_project": "P1/P2 real princess model for the PMX -> Blender -> USDZ -> RealityKit pipeline"
+}

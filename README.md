@@ -17,7 +17,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 # 2) 素材授权门禁 + 生成 assets/manifest.json
 e:\ProgramData\miniconda3\python.exe scripts\validate_assets.py
 
-# 3) Python 测试（28 项）
+# 3) Python 测试（39 项）
 e:\ProgramData\miniconda3\python.exe -m pytest tests\python -q
 
 # 4) 端到端转换：PMX 导入 → VMD 烘焙 → USDZ 导出 → USD 结构校验
@@ -89,7 +89,9 @@ brew install xcodegen
 
 Windows 上 `scripts/ios_test.sh` 会直接 `exit 3`，不会假装构建。CI 用 `.github/workflows/ios-build.yml`（macos-latest，先 `xcodegen generate` 再 build+test）。
 
-占位模型 `ios/PrincessAR/Resources/PrincessPlaceholder.usdz` 由 `assets/export/samples/humanoid_dance.usdz` 拷入（自建人形 rig + CC0 舞蹈数据），只用于验证加载/播放链路，不是产品美术。真实公主模型到位后替换同名文件即可，代码不用改。
+角色模型 `ios/PrincessAR/Resources/PrincessAnastasia.usdz`（10.5 MB）由用户自备的 PMX 转换而来：828 骨 → 772 关节、83,493 三角、60 s 舞蹈烘焙进同一 stage（15 fps、901 采样）。它**没有贴图**（用户只提供 `.pmx`），也没有授权说明，因此只能用于本地技术验证，不能进发布包；详见 `docs/progress.md` 轮次 3。
+
+自建人形 rig 只留在 `assets/export/samples/humanoid_dance.usdz` 当流水线测试夹具（`assets/licenses/internal_humanoid_placeholder.json`）。
 
 ## 目录
 
@@ -107,8 +109,9 @@ tests/python/          pytest
 
 ## 已知阻塞
 
-公主角色 PMX 尚无合法免登录来源（niconico / VRoid Hub / Sketchfab 均需登录，按项目规则不绕过）。当前转换链用 CC0 气球配件模型做真实验证；角色模型需用户手动下载（或提供自有模型）后交给同一套流水线。详见 `docs/progress.md` 与 `assets/licenses/candidate_*.json`。
+公主角色模型已有真实样本（用户提供的安娜丝塔夏 PMX），但**授权不明 + 贴图缺失**，需用户确认后才能进发布包；另有 CC0 舞蹈动作可自由使用。详见 `docs/progress.md` 与 `assets/licenses/_pending_user_supplied_anastasia.json`。
 
 ## 授权
 
-代码本仓库自持；素材授权逐条记录在 `assets/licenses/`，当前实际使用的素材均为 CC0 1.0。
+代码本仓库自持；素材授权逐条记录在 `assets/licenses/`（`_` 前缀的文件是待确认清单，不参与发布门禁）。当前可发布素材均为 CC0 1.0；用户上传的 PMX 授权未知，标 `release_blocking`。
+

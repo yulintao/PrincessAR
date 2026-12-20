@@ -22,13 +22,44 @@ VENDOR_DIR = os.path.join(PROJECT_ROOT, "assets", "vendor", "blender_py313")
 
 # MMD standard bone names used by every humanoid MMD model.  The VMD retarget
 # check compares the motion bone names against these + the model's own bones.
+#
+# MMD has *two* naming conventions for side bones and both are "standard":
+#   * Japanese prefix style:    左腕 / 右腕   (most Japanese models)
+#   * dot-suffix style:         腕.L / 腕.R  (most English/translated models)
+# A model using one convention must not be scored as "missing" the other, so
+# both are listed here and ``humanoid_hits`` counts them together.
 MMD_HUMANOID_BONES = [
     "センター", "上半身", "上半身2", "首", "頭",
     "左肩", "左腕", "左ひじ", "左手首",
     "右肩", "右腕", "右ひじ", "右手首",
     "下半身", "左足", "左ひざ", "左足首",
     "右足", "右ひざ", "右足首",
+    # dot-suffix convention
+    "肩.L", "腕.L", "ひじ.L", "手首.L",
+    "肩.R", "腕.R", "ひじ.R", "手首.R",
+    "足.L", "ひざ.L", "足首.L",
+    "足.R", "ひざ.R", "足首.R",
 ]
+
+
+MMD_HUMANOID_BONE_SLOTS = 20
+
+
+def humanoid_hits(bones):
+    """Standard humanoid bones present, collapsing the two naming conventions
+    so a 腕.L model scores the same as a 左腕 model."""
+    present = set(bones)
+    found = {}
+    for name in MMD_HUMANOID_BONES:
+        if name in present:
+            # Normalise 左腕 -> 腕.L so both spellings map to one slot.
+            key = name
+            if name.startswith("左"):
+                key = name[1:] + ".L"
+            elif name.startswith("右"):
+                key = name[1:] + ".R"
+            found.setdefault(key, name)
+    return sorted(found.values())
 
 
 def add_vendor_path():
@@ -119,6 +150,48 @@ def primary_armature():
 
 def bone_names(armature):
     return [b.name for b in armature.data.bones]
+
+
+# ---------------------------------------------------------------------------
+# Bone-name conventions
+# ---------------------------------------------------------------------------
+# MMD models name side bones either 左腕 (Japanese prefix) or 腕.L (dot suffix)
+# and a given VMD uses exactly one of the two. Importing a motion onto a model
+# that uses the other convention silently animates only the centre bones, so
+# the mismatch must be bridged explicitly instead of being assumed away.
+
+_SIDE_PREFIX = {"左": ".L", "右": ".R"}
+
+
+def vmd_name_to_dot(name):
+    """左腕 -> 腕.L (returns None when the name has no side prefix)."""
+    for prefix, suffix in _SIDE_PREFIX.items():
+        if name.startswith(prefix) and len(name) > 1:
+            return name[1:] + suffix
+    return None
+
+
+def dot_name_to_vmd(name):
+    """腕.L -> 左腕 (returns None when the name has no .L/.R suffix)."""
+    for prefix, suffix in _SIDE_PREFIX.items():
+        if name.endswith(suffix) and len(name) > len(suffix):
+            return prefix + name[: -len(suffix)]
+    return None
+
+
+def plan_bone_aliases(motion_bones, model_bones):
+    """Return {model_bone_name: motion_bone_name} for bones that differ only
+    by naming convention. The *motion* is what gets renamed: MMD Tools binds
+    meshes by bone name, so renaming the armature would detach the geometry."""
+    model = set(model_bones)
+    plan = {}
+    for name in motion_bones:
+        if name in model:
+            continue
+        candidate = vmd_name_to_dot(name)
+        if candidate and candidate in model:
+            plan.setdefault(candidate, name)
+    return plan
 
 
 def mesh_objects():

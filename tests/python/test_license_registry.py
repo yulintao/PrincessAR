@@ -108,6 +108,10 @@ def test_manifest_matches_registry(records):
     "vmd_bake_humanoid_dance.json",
     "usd_export_humanoid_dance.json",
     "usd_validate_humanoid_dance.json",
+    "pmx_import_anastasia.json",
+    "vmd_bake_anastasia.json",
+    "usd_export_anastasia.json",
+    "usd_validate_anastasia.json",
 ])
 def test_pipeline_reports_are_green(report_name):
     path = os.path.join(REPORT_DIR, report_name)
@@ -122,6 +126,9 @@ def test_pipeline_reports_are_green(report_name):
 @pytest.mark.parametrize("report_name,min_samples", [
     ("usd_validate_balloon.json", 1),
     ("usd_validate_humanoid_dance.json", 1800),
+    # Real princess: the bake only counts if the dance actually reached the
+    # exported SkelAnimation (15 fps resample => 901 samples for 60 s).
+    ("usd_validate_anastasia.json", 900),
 ])
 def test_skeletal_animation_survived_export(report_name, min_samples):
     """Guard against the slotted-action trap: an unbound action exports an

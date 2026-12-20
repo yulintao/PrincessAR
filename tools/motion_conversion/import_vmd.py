@@ -78,8 +78,16 @@ def bind_action_slot(obj, action):
     return None
 
 
-def bake_pose_to_action(arm_obj, frame_start, frame_end, fps, action_name):
-    """Resample the evaluated pose into a dense linear action."""
+def bake_pose_to_action(arm_obj, frame_start, frame_end, fps, action_name,
+                        bone_names=None):
+    """Resample the evaluated pose into a dense linear action.
+
+    ``bone_names`` restricts the bake to the bones the motion actually drives.
+    A full MMD character carries 800+ physics/helper bones (q_*, pj_*,
+    _shadow_*); baking those would multiply the key count and the USD file size
+    for no visible result. Un-keyed bones stay at their rest transform, which is
+    exactly what they do in MMD too.
+    """
     import bpy
     from mathutils import Quaternion
 
@@ -87,7 +95,8 @@ def bake_pose_to_action(arm_obj, frame_start, frame_end, fps, action_name):
     scene.render.fps = fps
     scene.render.fps_base = 1.0
 
-    bones = [pb for pb in arm_obj.pose.bones]
+    wanted = set(bone_names) if bone_names else None
+    bones = [pb for pb in arm_obj.pose.bones if wanted is None or pb.name in wanted]
     previous_quat = {pb.name: None for pb in bones}
     samples = {pb.name: {"loc": [], "quat": []} for pb in bones}
 
@@ -164,12 +173,27 @@ def run(args):
         raise SystemExit(3)
 
     model_bones = mmd_env.bone_names(arm)
+
+    # 2b) Bridge the 左腕 / 腕.L naming conventions.
+    #     A model imported from PMX carries the *original* MMD bone names (often
+    #     腕.L), while VMDs in the wild name the same bone 左腕. Importing with
+    #     bone_mapper="PMX" matches by exact original name and then silently
+    #     animates only the centre bones (8/52 on this model). "RENAMED_BONES"
+    #     + rename_bones feeds the motion through MMD Tools' own 左腕 -> 腕.L
+    #     conversion, i.e. the built-in equivalent of a retarget map.
+    motion_bones = [track.name for track in motion.bone_tracks]
+    alias_plan = mmd_env.plan_bone_aliases(motion_bones, model_bones)
     match = motion.match_rate(model_bones)
-    report.metric("bone_match", match)
-    report.check("bone_match_rate", match["match_rate"] >= 0.85, match,
+    effective = dict(match)
+    effective["alias_bones"] = len(alias_plan)
+    effective["matched_raw"] = match["matched"]
+    effective["matched_effective"] = match["matched"] + len(alias_plan)
+    effective["match_rate"] = round(effective["matched_effective"] / max(1, match["motion_bones"]), 4)
+    report.metric("bone_match", effective)
+    report.check("bone_match_rate", effective["match_rate"] >= 0.85, effective,
                  severity="error")
-    if match["missing"]:
-        report.note("unmatched motion bones: " + ", ".join(match["missing"][:40]))
+    if effective["missing"]:
+        report.note("unmatched motion bones: " + ", ".join(effective["missing"][:40]))
 
     # 3) Import the motion onto the armature.
     scene = bpy.context.scene
@@ -187,7 +211,9 @@ def run(args):
             filepath=os.path.abspath(args.vmd),
             scale=args.motion_scale,
             margin=1,
-            bone_mapper="PMX",
+            bone_mapper="RENAMED_BONES",
+            rename_bones=True,
+            use_underscore=False,
             update_scene_settings=True,
         )
     except Exception as exc:  # noqa: BLE001
@@ -240,8 +266,13 @@ def run(args):
         report.note("baking skipped by --no-bake")
         report.check("pose_baked", False, "skipped", severity="warn")
     else:
+        animated_bones = sorted({fc.data_path.split('"')[1]
+                                 for fc in source_action.fcurves
+                                 if fc.data_path.startswith('pose.bones["')})
+        report.metric("bake_bone_count", len(animated_bones))
         baked, samples = bake_pose_to_action(
-            arm, frame_start, frame_end, args.fps, "PrincessAR_Baked_" + source_action.name)
+            arm, frame_start, frame_end, args.fps, "PrincessAR_Baked_" + source_action.name,
+            bone_names=animated_bones)
         slot = bind_action_slot(arm, baked)
         report.metric("action_slot_bound", slot)
         report.check("action_slot_bound", bool(slot) or not _has_slots(baked),

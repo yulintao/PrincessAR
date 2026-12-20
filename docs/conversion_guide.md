@@ -96,6 +96,16 @@ Blender 4.4+ 的 action 是 layered/slotted 的。**只做 `animation_data.actio
 
 `export_usd.py` 用 `OPTION_CANDIDATES` 做语义→参数名映射，并记录哪些语义选项在该版本不支持（报告里 `usd_export_options_unsupported` 为空才算干净）。
 
+三个减体重的开关（默认关闭，按模型情况开）：
+
+| 开关 | 作用 | 实测（安娜丝塔夏 828 骨） |
+| --- | --- | --- |
+| `--only-deform-bones` | 只导形变骨，丢掉 IK/物理辅助骨 | 828 → 772 关节 |
+| `--resample-fps 15` | 把已烘焙关键帧整体重定时到 15 fps（时长不变，采样数减半） | 1802 帧 → 901 帧，时长仍 60.0 s |
+| `--shape-keys` | 打开 morph/blendshape 导出（**默认关闭**） | 打开后 10.5 MB → 64.9 MB |
+
+`--shape-keys` 是最大的体积来源：MMD 模型几十个 morph 铺在 7.5 万点的网格上，光 blendshape 就比整套骨骼动画大。AR MVP 不驱动表情，所以默认不导；要做眨眼/口型再开（P4）。
+
 Blender 5.3 支持直接写 `.usdz`（自带打包）；老版本会退回到 `UsdUtils.CreateNewUsdzPackage` 打包 `.usdc`。
 
 ## 5. USDZ 结构校验（不能只看扩展名）
@@ -124,4 +134,25 @@ e:\ProgramData\miniconda3\python.exe scripts\convert_assets.py `
 
 - VMD 里的 IK（`右足ＩＫ` 等）在烘焙阶段依赖 Blender 求解结果，若模型缺 IK 关联骨骼，脚会滑——导入时 `fix_ik_links=True` 已自动修复，但模型本身缺无法补。
 - 表情 morph（`morph_tracks`）当前只记录不导出：RealityKit 侧用 `AnimationResource` 播 blendshape 需要额外验证，属 P4。
-- `2026-12-20` 实测：气球配件 3 骨骼 / 1803 帧链路全绿；完整人形舞蹈（52 轨、18/20 标准人形骨骼、含 グルーブ 与 2 个 IK）**预检通过但待真实人形模型落地后才能烘焙**。
+- `2026-12-20` 实测：气球配件 3 骨骼 / 1803 帧链路全绿；自建人形 rig（52 轨、54 关节）全绿；真实 PMX（安娜丝塔夏，828 骨）已跑通 PMX → Blender → VMD 烘焙 → USDZ → 结构校验（见下节）。
+
+## 8. 真实 PMX 走过的两个命名坑（重要）
+
+1. **骨骼命名两套写法**：同一根骨头，PMX 里可能叫 `腕.L`，而几乎所有 VMD 里叫 `左腕`。`mmd_env.MMD_HUMANOID_BONES` 两种都收，人形命中用 `humanoid_hits()` 归一化比对，否则会出现"命中 6/20"的假警报。
+2. **`bone_mapper` 选错 = 静默只动半个身子**：
+   - `bone_mapper="PMX"`（`makePmxBoneMap`）按 PMX 原始骨名**精确匹配**。模型骨名是 `腕.L` 时，VMD 的 `左腕` 匹配不上，52 条轨只进去 8 条，动作看起来"只有腰在动"，而且导入不报错。
+   - 正确做法是 `bone_mapper="RENAMED_BONES"` + `rename_bones=True`：它内部走 `utils.convertNameToLR`，把 `左腕`→`腕.L`，等于内置了一张重定向表。
+   - **不要改模型骨名来迁就动作**：MMD Tools 的顶点绑定挂在骨名上，改骨名会让几何与骨骼脱钩（本项目实测该模型 654 个网格的 `vertex_groups` 计数为 0，改名必炸）。
+
+`import_vmd.py` 现在把"原始匹配 + alias 计划"两个数一起报：`matched_raw` / `alias_bones` / `match_rate`（有效匹配率），验收看 `match_rate`。
+
+实测（安娜丝塔夏 + CC0 Helltaker 舞蹈）：
+
+| 项 | 数值 |
+| --- | --- |
+| 有效骨骼匹配 | 52/52 = 1.0（原始精确匹配只有 8 条） |
+| 烘焙骨骼 / fcurve / 关键帧 | 52 / 364 / 655,928 |
+| 动作中段非 rest 骨骼 | 48 |
+| USDZ 关节 / 三角面 | 772（`--only-deform-bones`）/ 83,493 |
+| SkelAnimation 采样 | 901（15 fps 重采样，时长 60.0 s） |
+| 文件体积 | 10.5 MB（开 morph 时 64.9 MB） |

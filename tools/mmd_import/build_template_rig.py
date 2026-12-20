@@ -200,10 +200,10 @@ def run(args):
     report.check("real_world_scale_plausible", 1.2 <= height <= 2.0,
                  {"height_m": height}, severity="error")
 
-    hits = [b for b in mmd_env.MMD_HUMANOID_BONES if b in bones]
+    hits = mmd_env.humanoid_hits(bones)
     report.metric("mmd_humanoid_bone_hits", hits)
     report.check("mmd_humanoid_skeleton", len(hits) >= 12,
-                 {"hits": len(hits), "of": len(mmd_env.MMD_HUMANOID_BONES)}, severity="error")
+                 {"hits": len(hits), "of": mmd_env.MMD_HUMANOID_BONE_SLOTS}, severity="error")
     report.note("This rig is a technical validation skeleton, not princess art; "
                 "it carries no textures and is never shipped.")
 

@@ -150,3 +150,47 @@ Windows 上没有 Xcode GUI，`.xcodeproj` 是二进制形态的工程文件，�
 2. 真实公主模型（用户拍板路径 1/2）→ 换 `PrincessPlaceholder.usdz` → 真机走 `docs/testing.md` 第 5 节 8 条。
 3. P3 马车入场（状态机已预留 `entering`）。
 
+
+---
+
+## 轮次 3 — 用户上传的真实 PMX 打通到 USDZ（2026-12-20）
+
+用户上传 `安娜丝塔夏.pmx` / `安娜丝塔夏_形态2.pmx` 后，本轮把**真实角色**（不是自建 box rig）跑完整条链，并换进 iOS 包里。
+
+### 跑出来的结果（都有报告）
+
+| 阶段 | 报告 | 状态 | 关键数字 |
+| --- | --- | --- | --- |
+| PMX 导入 | `pmx_import_anastasia.json` | passed_with_warnings | 828 骨骼、83,092 顶点、97,257 三角、45 材质、高度 **1.6001 m**、人形命中 **20/20**、21 个贴图全部缺失 |
+| VMD 烘焙 | `vmd_bake_anastasia.json` | passed | 有效匹配 **52/52 (1.0)**、烘焙 52 骨、364 fcurve、655,928 关键帧、中段 48 骨非 rest |
+| USDZ 导出 | `usd_export_anastasia.json` | passed | 772 关节（只导形变骨）、901 采样、15 fps、时长 60.0 s、**10.5 MB** |
+| USDZ 校验 | `usd_validate_anastasia.json` | passed | stage 可解析、772 关节、83,493 三角、`rotations`/`translations` 各 901 采样、39 材质 |
+
+`pytest tests/python` → **39 passed**（新增 4 条：安娜丝塔夏三个报告的绿色闸门 + SkelAnimation ≥900 采样）。`validate_assets.py` → passed_with_warnings（唯一告警是 `assets/source/princess/*.pmx` 未被授权清单认领，这正是事实）。
+
+### 这轮修掉的真 bug（都是"不报错但结果错"）
+
+1. **人形命中 6/20 的假警报**：模型骨名用 `腕.L` 写法，检查表只认 `左腕`。`mmd_env` 改为双写法 + `humanoid_hits()` 归一化，重跑 20/20。
+2. **VMD 只进去 8 条轨**：`bone_mapper="PMX"` 按原始骨名精确匹配，`左腕` 对不上 `腕.L`，导入不报错、动作只有腰在动。改 `bone_mapper="RENAMED_BONES"` + `rename_bones=True`（走 MMD Tools 自带 `convertNameToLR`），再到 52/52。
+3. **改模型骨名会让几何脱钩**：实测该模型 654 个网格 `vertex_groups` 计数为 0（MMD Tools 属对象级绑定），改名必炸，所以只能让动作适配模型。
+4. **65 MB 的 USDZ**：不是网格大，是 morph/blendshape 铺在 7.5 万点上 + 全部帧采样 828 骨。新增 `--only-deform-bones`、`--resample-fps`、`--shape-keys`（默认关）三个开关 → **10.5 MB**。
+
+### iOS 侧相应改动（仍未编译）
+
+- `ios/PrincessAR/Resources/PrincessAnastasia.usdz`（10.5 MB，真实公主 + 烘焙舞蹈）替换掉 283 KB 的占位 rig；占位 USDZ 只留在 `assets/export/samples/` 当测试夹具。
+- `PrincessARViewModel`：`modelName` → `PrincessAnastasia`；`idle`/`walk` 的 `assetName` 改为**空字符串**，表示"回到 rest pose"，由 `RealityKitPrincessAnimator` 解释为 `stopAllAnimations()`（真人模型里本来就没有 idle 动画，不该伪造一个）。
+- `DanceCatalog.bundled()` 只留真正烘焙进去的那一条舞蹈（原来第二条没有资源，等于点了没反应的按钮）。
+- 新增 `Tests/PrincessAssetTests.swift`：在模拟器里真装载 USDZ，断言 ①有动画且名字含 `Helltaker_like_dance_1min_1` ②包围盒高度落在 1.3–2.0 m（验证 0.06 缩放真的换算成米制真人比例）。能解析 ≠ 真机可用，仍须真机验收。
+
+### 必须如实说明
+
+- **21 个贴图一个都没有**：用户只传了 `.pmx`，`tex/`、`spa/`、`skin.bmp` 等全部缺失，现在导出的 USDZ 是**纯白网格**。要"看着像公主"，需要补贴图后重跑导入（工具已就绪，`import_pmx.py` 报告里列了全部缺失路径）。
+- **授权未知**：两个 PMX 没有任何作者/许可文本，记录在 `assets/licenses/_pending_user_supplied_anastasia.json`（刻意用 `_` 前缀，不进发布清单），标 `release_blocking`。按项目规则，确认授权前不能进发布包。
+- **Swift 仍未编译**：Windows 没有 Swift/Xcode 工具链，本轮只做静态自检；远程 Xcode 的首编译错误还没拿到。
+
+### 下一轮
+
+1. 远程 macOS：`cd ios && xcodegen generate && ./scripts/ios_test.sh`，修首编译错误到 `xcodebuild test` 全绿。
+2. 真机：按 `docs/testing.md` 第 5 节验收 8 条（含模型实际比例、定位稳定性）。
+3. 用户确认：①公主模型授权 ②用形态1还是形态2 ③补不补贴图（不补就接受白模）。
+4. 之后才是 P3 马车入场（状态机已预留 `entering`）。

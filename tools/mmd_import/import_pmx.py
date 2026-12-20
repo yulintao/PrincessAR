@@ -166,12 +166,12 @@ def run(args):
         severity="warn",
     )
 
-    humanoid_hits = [b for b in mmd_env.MMD_HUMANOID_BONES if b in bones]
+    humanoid_hits = mmd_env.humanoid_hits(bones)
     report.metric("mmd_humanoid_bone_hits", humanoid_hits)
     report.check(
         "mmd_humanoid_skeleton",
         len(humanoid_hits) >= 12,
-        {"hits": len(humanoid_hits), "of": len(mmd_env.MMD_HUMANOID_BONES)},
+        {"hits": len(humanoid_hits), "of": mmd_env.MMD_HUMANOID_BONE_SLOTS},
         severity="warn",
     )
 

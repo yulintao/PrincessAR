@@ -9,10 +9,9 @@
   "modification_allowed": true,
   "redistribution_allowed": true,
   "download_status": "downloaded",
-  "note": "Not a product asset. A 1.591 m 54-joint box-skeleton built from the bone names actually used by the CC0 dance, used only to verify the PMX/VMD -> USDZ -> RealityKit pipeline before a licensed princess model exists. Ships as ios/PrincessAR/Resources/PrincessPlaceholder.usdz so P2 can load and play a real skeletal animation; it must be replaced by a properly licensed character before any release.",
+  "note": "Not a product asset. A 1.591 m 54-joint box-skeleton built from the bone names actually used by the CC0 dance, used only to verify the PMX/VMD -> USDZ -> RealityKit pipeline before a licensed princess model exists. It was shipped as ios/PrincessAR/Resources/PrincessPlaceholder.usdz during P2 bootstrap and has since been replaced in the app bundle by the user-supplied Anastasia conversion; the file is kept only as a pipeline test fixture.",
   "release_blocking": true,
   "files": [
-    "assets/export/samples/humanoid_dance.usdz",
-    "ios/PrincessAR/Resources/PrincessPlaceholder.usdz"
+    "assets/export/samples/humanoid_dance.usdz"
   ]
 }
