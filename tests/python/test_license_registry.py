@@ -51,12 +51,20 @@ def test_downloaded_assets_exist_and_checksum_matches(records):
             continue
         files = record.get("files") or []
         assert files, f"{record['id']} claims to be downloaded but lists no files"
+        # `local_only` 的文件（原始 zip / 参考 mp4 / 构建产物）故意不进 git，
+        # 在新 clone 或 CI 里缺席是预期行为；一旦它们在场，仍然要核校验和。
+        local_only = set(record.get("local_only") or [])
         for path in files:
+            if path in local_only:
+                continue
             assert os.path.isfile(os.path.join(PROJECT_ROOT, path)), path
         packages = [f for f in files if f.lower().endswith(".zip")]
         declared = (record.get("package_sha256") or "").upper()
         if declared and packages:
             for package in packages:
+                if not os.path.isfile(os.path.join(PROJECT_ROOT, package)):
+                    # local_only 且不在场：没有可核对象，不能判为漂移。
+                    continue
                 actual = va.sha256_of(os.path.join(PROJECT_ROOT, package))
                 assert actual == declared, f"{package} checksum drift"
 
