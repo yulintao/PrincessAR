@@ -59,6 +59,14 @@ class _Reader:
     def vec(self, n: int) -> tuple:
         return struct.unpack("<" + "f" * n, self.take(4 * n))
 
+    def sindex(self, size: int) -> int:
+        """Signed PMX index (1/2/4 bytes); -1 means 'no such element'."""
+        if size == 1:
+            return struct.unpack("<b", self.take(1))[0]
+        if size == 2:
+            return struct.unpack("<h", self.take(2))[0]
+        return struct.unpack("<i", self.take(4))[0]
+
 
 def _index_size_to_bytes(size_flag: int) -> int:
     """PMX encodes index width as 1/2/4 which already equals the byte count."""
@@ -188,16 +196,16 @@ def read_pmx(path: str) -> PmxModel:
     for _i in range(max(0, mat_count)):
         name = _decode_pmx_text(r, model.encoding)
         name_en = _decode_pmx_text(r, model.encoding)
-        r.vec(4)  # diffuse
-        r.vec(3)  # specular
-        r.f32()   # specular coefficient
-        r.vec(3)  # ambient
-        r.u8()    # draw flags
-        r.vec(4)  # edge color
-        r.f32()   # edge size
-        r.take(texture_index_size)
-        r.take(texture_index_size)
-        r.u8()    # sphere mode
+        diffuse = r.vec(4)     # RGBA, alpha is the material's base transparency
+        specular = r.vec(3)
+        specular_coef = r.f32()
+        ambient = r.vec(3)
+        draw_flags = r.u8()
+        edge_color = r.vec(4)
+        edge_size = r.f32()
+        texture_index = r.sindex(texture_index_size)
+        r.take(texture_index_size)   # sphere texture index
+        sphere_mode = r.u8()
         toon_flag = r.u8()
         if toon_flag == 0:
             r.take(texture_index_size)
@@ -208,6 +216,19 @@ def read_pmx(path: str) -> PmxModel:
             "name_en": name_en,
             "memo": memo,
             "surface_index_count": surface_count,
+            # Kept so a missing-texture fallback can reproduce the author's
+            # colour intent instead of inventing arbitrary colours.
+            "diffuse": [round(v, 4) for v in diffuse],
+            "specular": [round(v, 4) for v in specular],
+            "specular_coef": round(specular_coef, 4),
+            "ambient": [round(v, 4) for v in ambient],
+            "draw_flags": draw_flags,
+            "edge_color": [round(v, 4) for v in edge_color],
+            "edge_size": round(edge_size, 4),
+            "texture_index": texture_index,
+            "sphere_mode": sphere_mode,
+            "texture_path": (model.textures[texture_index]
+                             if 0 <= texture_index < len(model.textures) else None),
         })
 
     # ---- bones --------------------------------------------------------

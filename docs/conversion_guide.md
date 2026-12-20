@@ -156,3 +156,30 @@ e:\ProgramData\miniconda3\python.exe scripts\convert_assets.py `
 | USDZ 关节 / 三角面 | 772（`--only-deform-bones`）/ 83,493 |
 | SkelAnimation 采样 | 901（15 fps 重采样，时长 60.0 s） |
 | 文件体积 | 10.5 MB（开 morph 时 64.9 MB） |
+
+## 9. 无贴图模型的平涂配色（`apply_flat_palette.py`）
+
+只拿到 `.pmx`、`tex/` 与 `spa/` 全缺时，网格会以纯白进入引擎；`apply_flat_palette.py` 用**按材质名平涂**给出可读配色，而不是伪造贴图。
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup `
+  --python tools\mmd_import\apply_flat_palette.py -- `
+  --blend assets\intermediate\princess\anastasia_dance.blend `
+  --out-blend assets\intermediate\princess\anastasia_palette.blend `
+  --palette tools\mmd_import\flat_palette.json `
+  --report assets\intermediate\reports\flat_palette_anastasia.json
+```
+
+两个必须知道的实现点：
+
+- **mmd_tools 材质不是 Principled**，而是 `mmd_shader` 节点组，改 `Base Color` 无效。工具会先 `rebuild_as_principled()` 清空节点树重建 Principled + Output——顺带让 USD 导出得到干净的 `UsdPreviewSurface`。
+- **不要在重建前判断"有没有 Principled"**：重建时材质本来就还没有，判断会把所有材质 skip 掉（表现为 `painted=0` 但 `status=passed`）。
+
+调色板是普通 JSON（材质名 → `#RRGGBB`），缺失材质走 `fallback`。想换角色气质只改这个文件，然后**从上色后的 blend 重新导出 USDZ**：
+
+```powershell
+--python tools\usd_export\export_usd.py -- --blend ...\anastasia_palette.blend --out-usdz ...\AnastasiaDance.usdz `
+  --report ...\usd_export_anastasia_palette.json --only-deform-bones --resample-fps 15
+```
+
+预览渲染注意：Blender 4.x 默认 AgX 会把浅色洗成白，判断配色要临时用 `scene.view_settings.view_transform = 'Standard'` 并把灯光能量降到 40 W 量级，否则"看着很白"其实是过曝。

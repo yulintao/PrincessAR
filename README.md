@@ -89,7 +89,7 @@ brew install xcodegen
 
 Windows 上 `scripts/ios_test.sh` 会直接 `exit 3`，不会假装构建。CI 用 `.github/workflows/ios-build.yml`（macos-latest，先 `xcodegen generate` 再 build+test）。
 
-角色模型 `ios/PrincessAR/Resources/PrincessAnastasia.usdz`（10.5 MB）由用户自备的 PMX 转换而来：828 骨 → 772 关节、83,493 三角、60 s 舞蹈烘焙进同一 stage（15 fps、901 采样）。它**没有贴图**（用户只提供 `.pmx`），也没有授权说明，因此只能用于本地技术验证，不能进发布包；详见 `docs/progress.md` 轮次 3。
+角色模型 `ios/PrincessAR/Resources/PrincessAnastasia.usdz`（10.76 MB）由用户自备的 PMX 转换而来：828 骨 → 772 关节、74,904 点 / 83,493 三角、60 s 舞蹈烘焙进同一 stage（15 fps、901 采样），39 个材质带 `UsdPreviewSurface` 平涂色。它**没有原作者的贴图**（用户只提供 `.pmx`），配色是本项目自绘的"冰之公主"平涂方案（`tools/mmd_import/flat_palette.json`），也没有授权说明，因此只能用于本地技术验证，不能进发布包；详见 `docs/progress.md` 轮次 3–4。
 
 自建人形 rig 只留在 `assets/export/samples/humanoid_dance.usdz` 当流水线测试夹具（`assets/licenses/internal_humanoid_placeholder.json`）。
 
@@ -109,7 +109,9 @@ tests/python/          pytest
 
 ## 已知阻塞
 
-公主角色模型已有真实样本（用户提供的安娜丝塔夏 PMX），但**授权不明 + 贴图缺失**，需用户确认后才能进发布包；另有 CC0 舞蹈动作可自由使用。详见 `docs/progress.md` 与 `assets/licenses/_pending_user_supplied_anastasia.json`。
+公主角色模型已有真实样本（用户提供的安娜丝塔夏 PMX），但**授权不明 + 原贴图缺失**，需用户确认后才能进发布包。配色已用项目自绘的平涂方案顶上（能看，但不是原画还原，眼部细节尤其弱）。另有 CC0 舞蹈动作可自由使用。详见 `docs/progress.md` 轮次 3–4 与 `assets/licenses/_pending_user_supplied_anastasia.json`。
+
+**Swift 代码仍未编译过**：Windows 上没有 Xcode；远程 macOS 的首编译必须实跑，`scripts/ios_test.sh` 在 Windows 上会 `exit 3` 而不是假装通过。
 
 ## 授权
 

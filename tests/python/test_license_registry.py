@@ -112,6 +112,9 @@ def test_manifest_matches_registry(records):
     "vmd_bake_anastasia.json",
     "usd_export_anastasia.json",
     "usd_validate_anastasia.json",
+    "flat_palette_anastasia.json",
+    "usd_export_anastasia_palette.json",
+    "usd_validate_anastasia_palette.json",
 ])
 def test_pipeline_reports_are_green(report_name):
     path = os.path.join(REPORT_DIR, report_name)
@@ -129,6 +132,9 @@ def test_pipeline_reports_are_green(report_name):
     # Real princess: the bake only counts if the dance actually reached the
     # exported SkelAnimation (15 fps resample => 901 samples for 60 s).
     ("usd_validate_anastasia.json", 900),
+    # The flat-palette recolour must not lose the dance: it re-exports from the
+    # same baked blend, so the playlist still has to reach SkelAnimation.
+    ("usd_validate_anastasia_palette.json", 900),
 ])
 def test_skeletal_animation_survived_export(report_name, min_samples):
     """Guard against the slotted-action trap: an unbound action exports an
@@ -139,6 +145,30 @@ def test_skeletal_animation_survived_export(report_name, min_samples):
     with open(path, "r", encoding="utf-8") as fh:
         data = json.load(fh)
     assert data["metrics"].get("skeleton_joint_samples", 0) >= min_samples, data["metrics"]
+
+
+def test_flat_palette_covers_every_painted_material():
+    """The palette is the whole visual spec for a texture-less model: a typo in
+    one hex string means one body part silently renders grey."""
+    path = os.path.join(PROJECT_ROOT, "tools", "mmd_import", "flat_palette.json")
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    colors = data["colors"]
+    assert len(colors) >= 35, len(colors)
+    for name, hex_value in colors.items():
+        assert hex_value[0] == "#" and len(hex_value) == 7, (name, hex_value)
+        int(hex_value[1:], 16)  # raises on non-hex
+
+
+def test_flat_palette_reached_the_usdz_materials():
+    path = os.path.join(REPORT_DIR, "usd_validate_anastasia_palette.json")
+    if not os.path.isfile(path):
+        pytest.skip("palette validate report not generated yet")
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    metrics = data["metrics"]
+    assert metrics["material_count"] >= 35, metrics
+    assert metrics["meshes_with_bound_material"] >= 1, metrics
 
 
 def test_usdz_is_a_real_package():

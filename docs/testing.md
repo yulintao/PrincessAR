@@ -10,7 +10,7 @@
 | iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ❌ 需 macOS |
 | 真机验收 | 手工清单 + 日志 | `docs/testing.md` 第 5 节 | ❌ 需 iPhone |
 
-## 2. Python 测试（当前 39 项全绿）
+## 2. Python 测试（当前 45 项全绿）
 
 ```powershell
 e:\ProgramData\miniconda3\python.exe -m pytest tests\python -q
@@ -20,7 +20,8 @@ e:\ProgramData\miniconda3\python.exe -m pytest tests\python -q
 
 - `test_mmdfile_pmx.py`：PMX 头（版本/编码/第 9 字节 0x08）、顶点 20 / 三角 16 / 骨骼 3、骨骼名非空、材质引用贴图且**真实落盘**、非法文件抛 `ParseError`。
 - `test_mmdfile_vmd.py`：VMD 签名与模型名、帧区间与时长（1801 帧 ≈ 60 s @30 fps）、完整舞蹈≥40 轨 / ≥15 根标准人形骨骼 / 含 `グルーブ` / 含 `ＩＫ` 骨、匹配率语义（气球 vs 舞蹈必须 <0.2，不允许"假匹配"）、非法文件抛错。
-- `test_license_registry.py`：每条记录有来源与许可、权限是三态布尔、已下载素材文件存在且 sha256 一致、未下载素材不得声明文件、发布门禁会拒绝非商用素材、manifest 与记录一一对应、5 份流水线报告全绿且无 failed_checks、USDZ 是 zip 容器、**导出目录里禁止出现任何预渲染视频**。
+- `test_license_registry.py`：每条记录有来源与许可、权限是三态布尔、已下载素材文件存在且 sha256 一致、未下载素材不得声明文件、发布门禁会拒绝非商用素材、manifest 与记录一一对应、16 份流水线报告全绿且无 failed_checks、USDZ 是 zip 容器、**导出目录里禁止出现任何预渲染视频**。
+- 真实公主的两道新闸门（轮次 4 加）：`usd_validate_anastasia_palette.json` 的 SkelAnimation 采样必须 ≥900（上色后重导出不能把舞蹈弄丢）；`flat_palette.json` 每个 hex 都合法且覆盖 ≥35 个材质，同时校验 USDZ 里真有 ≥35 个材质且网格绑定了材质（否则模型会静默变成灰模）。
 
 ## 3. 流水线集成测试（真素材、真 Blender）
 

@@ -194,3 +194,38 @@ Windows 上没有 Xcode GUI，`.xcodeproj` 是二进制形态的工程文件，�
 2. 真机：按 `docs/testing.md` 第 5 节验收 8 条（含模型实际比例、定位稳定性）。
 3. 用户确认：①公主模型授权 ②用形态1还是形态2 ③补不补贴图（不补就接受白模）。
 4. 之后才是 P3 马车入场（状态机已预留 `entering`）。
+
+## 轮次 4 — 自定"冰之公主"平涂配色（2026-12-20）
+
+用户说"你自己补充"，于是不再等三个待确认项，agent 自己拍板：**授权仍未知 → 不改 `release_blocking`；形态1 作为正式形象；贴图自绘一套平涂配色替代**。
+
+### 为什么不是"生成假贴图"
+
+先核对 PMX 材质：45 个材质**全部 diffuse 纯白**，颜色完全靠贴图驱动，所以材质色不能当配色依据；21 个贴图路径（`tex\颜.png`、`tex\目.png`、`tex\裙.png`、`spa\spa.png` 等）全部缺失。想"按原贴图重画"不可行：`颜` 材质的 UV 覆盖整张图 0.06,0.19–0.94,0.99，盲画五官必然错位，本机也没有 PIL。因此改用**按材质名平涂**——几何本身已经定义了眉、嘴、齿的形状，各材质分别上色即可读。
+
+### 实现（`tools/mmd_import/apply_flat_palette.py` + `flat_palette.json`）
+
+- `flat_palette.json`：39 个材质 → hex 色（角色设定"冰之公主"：银蓝发 `#B9C6E2`、肤 `#F2C4AE`、睫眉 `#4E5468`、目 `#3C5A96`、白目 `#93A9CC`、长裙 `#7FA6DC`/`#8CB3E3`/`#78A2D8`、毛领纯白、冰冠保留原 alpha），文件内声明"颜色由本项目自绘，非原作者贴图"。
+- 工具两个坑（都是"不报错但结果错"）：
+  1. mmd_tools 的材质不是 Principled，而是 `mmd_shader` 节点组 → 直接改 `default_value` 改不动，必须先 `rebuild_as_principled()` 清空节点树重建成 Principled + Output（顺带让 USD 导出得到干净的 UsdPreviewSurface）。
+  2. 重建前用 `principled_of()` 做前置判断，结果重建时材质还没有 Principled，全部被 skip → `painted=0`。删掉该判断后 `painted=39`（跳过的 6 个是 `mmd_tools_rigid_*` 刚体调试材质）。
+
+### 结果（都有报告）
+
+- `flat_palette_anastasia.json` → `passed`，`painted=39 / skipped=6`。
+- 重渲预览（用 Standard 色彩空间 + 降灯光强度才看得准，AgX 会把浅色洗白）：`palette_body.png`、`palette_face.png`、`palette_dance_a.png`（第 300 帧）、`palette_dance_b.png`（第 900 帧）。
+- 上色版导出：`usd_export_anastasia_palette.json` → `passed`，772 关节 / 74,904 点 / 83,493 三角 / 901 采样 / 15 fps / 60.0 s / **10.76 MB**。
+- `usd_validate_anastasia_palette.json` → `passed`：39 个材质、`rotations`/`translations` 各 901 采样、0 失败检查。抽查 USDZ 内材质 `diffuseColor` 确为调色板值（颜 `0.949,0.769,0.682`、目 `0.235,0.353,0.588`…），即 RealityKit 拿到的就是这套颜色。
+- `pytest tests/python` **45 passed**（轮次 4 新增 3 条闸门：上色版报告全绿、上色版 SkelAnimation ≥900 采样、调色板 39 色全合法且 USDZ 内 ≥35 材质并绑定到网格）；`validate_assets` `passed_with_warnings`（唯一告警仍是两个 PMX 未被授权清单认领）。
+
+### 必须如实说明
+
+- **这是"能看的配色"，不是原画还原**。原作者的贴图（五官高光、虹膜、布料花纹）全部没有，平涂只能给出大面积色块；眼部尤其弱——虹膜材质 `目` 已确认写入深蓝，但眼窝里可见的是 `白目` 面片，虹膜面片被压在下面/朝向内侧，所以看起来仍是浅色眼睛。要在 AR 里看清眼睛，只能补贴图或换模型。
+- 模型右手那把"长条武器"是原始几何（rest 和舞蹈帧都随手臂摆动），不是蒙皮 bug；这次没有删。
+- iOS 资源已换成上色版 `PrincessAnastasia.usdz`（10.76 MB），**Swift 依旧未编译**。
+
+### 下一轮
+
+1. 远程 macOS 首编译 → `xcodebuild test` 全绿（这是目前唯一的真阻塞）。
+2. 真机验收 8 条；在真机上看平涂配色是否够用（够用则先不补贴图）。
+3. 形态2 若要作为变身形态，用同一套命令再跑一遍流水线（工具无需改动）。
