@@ -56,7 +56,7 @@ public final class PrincessController {
 
     public func loadModel(bundle: Bundle = .main) async throws -> Entity {
         do {
-            let loaded = try await Entity(named: modelName, in: bundle)
+            let loaded = try Entity.load(named: modelName, in: bundle)
             loaded.name = "princess"
             entity = loaded
             animator.entity = loaded

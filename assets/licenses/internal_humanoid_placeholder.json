@@ -13,5 +13,9 @@
   "release_blocking": true,
   "files": [
     "assets/export/samples/humanoid_dance.usdz"
-  ]
+  ],
+  "local_only": [
+    "assets/export/samples/humanoid_dance.usdz"
+  ],
+  "local_only_reason": "Build output, reproducible from scripts/convert_assets.py with the CC0 Balloon fixtures; not committed. Absence in a fresh clone or CI checkout is expected."
 }

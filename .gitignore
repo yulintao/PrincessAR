@@ -37,3 +37,6 @@ Thumbs.db
 
 # Delivery staging area (build output, never commit)
 dist/
+
+# CI log artifacts downloaded locally
+ci-logs/

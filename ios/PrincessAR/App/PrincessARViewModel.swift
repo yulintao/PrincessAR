@@ -196,7 +196,7 @@ public final class PrincessARViewModel: ObservableObject {
         guard arbiter.decide(.scale, in: stateMachine.state,
                              isAnotherGestureActive: activeGesture == .rotation).accepted else { return }
         let factor = arbiter.clampedScale(CGFloat(princess.currentScaleFactor) * multiplier)
-        princess.scale(to: factor)
+        princess.scale(to: factor.floatValue)
     }
 
     public func beginGesture(_ intent: GestureIntent) {

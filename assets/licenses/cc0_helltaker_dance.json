@@ -17,6 +17,10 @@
   "download_status": "downloaded",
   "download_method": "public download button on BowlRoll (no login, no access-control bypass)",
   "download_date": "2026-12-20",
+  "local_only": [
+    "assets/source/motions/CC0_HelltakerLike_DiSK_v1.5.zip"
+  ],
+  "local_only_reason": "Original zip package kept out of git (13 MB, licence text already extracted into this record). Absence in a fresh clone or CI checkout is expected, not an error.",
   "package_sha256": "E8A20C756AE96054C98632B3AC064F0426B2AB9218DB9DDE28EC9D06B414506E",
   "package_md5": "42df2bd6008bfac18d033b655108347a",
   "source_published_md5": "42df2bd6008bfac18d033b655108347a",

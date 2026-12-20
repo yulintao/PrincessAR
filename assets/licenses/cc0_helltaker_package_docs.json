@@ -24,6 +24,11 @@
     "assets/source/motions/Helltaker_CC0/グルーブボーン追加マニュアル_How_to_Add_a_Groove_Bone/グルーブボーン追加マニュアル_How_to_Add_a_Groove_Bone.jpg",
     "assets/source/motions/Helltaker_CC0/グルーブボーン追加マニュアル_How_to_Add_a_Groove_Bone/グルーブボーン追加マニュアル_How_to_Add_a_Groove_Bone.txt"
   ],
+  "local_only": [
+    "assets/source/motions/Helltaker_CC0/sample.mp4",
+    "assets/source/motions/Helltaker_CC0/グルーブボーン追加マニュアル_How_to_Add_a_Groove_Bone/グルーブボーン必須_Groove_Bone_Required.mp4"
+  ],
+  "local_only_reason": "Reference .mp4 previews are excluded from git (size, and they must never ship anyway). The licence evidence is the tracked readme.txt / .txt / .jpg. Absence in a fresh clone is expected.",
   "notes": [
     "sample.mp4 is a pre-rendered preview of the author's motion and is kept for reference only. It must never be shipped or used as an AR stand-in (project rule: no pre-rendered video masquerading as AR).",
     "The groove-bone manual explains that MMD models need a グルーブ bone for this motion, which matters when mapping onto a humanoid princess rig."

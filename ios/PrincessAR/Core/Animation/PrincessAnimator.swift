@@ -24,7 +24,7 @@ public final class RealityKitPrincessAnimator: PrincessAnimating {
     }
 
     public func availableAssetNames() -> [String] {
-        entity?.availableAnimations.map(\.name) ?? []
+        entity?.availableAnimations.compactMap(\.name) ?? []
     }
 
     public func play(assetName: String, loops: Bool) -> Bool {
@@ -47,7 +47,11 @@ public final class RealityKitPrincessAnimator: PrincessAnimating {
     /// RealityKit 里动画名通常是 "clipName" 或 "armature/clipName"，这里做包含匹配。
     static func findAnimation(named name: String, on entity: Entity) -> AnimationResource? {
         entity.availableAnimations.first { resource in
-            resource.name == name || resource.name.hasSuffix("/\(name)") || resource.name.contains(name)
+            // AnimationResource.name 在 iOS 17 SDK 里是 String?，必须先解包。
+            guard let resourceName = resource.name else { return false }
+            return resourceName == name
+                || resourceName.hasSuffix("/\(name)")
+                || resourceName.contains(name)
         }
     }
 }

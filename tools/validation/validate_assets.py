@@ -94,21 +94,36 @@ def validate_record(record: Dict[str, Any], report: Report, for_release: bool) -
         report.check(f"{rid}:{field}", ok, {field: value}, severity="warn")
 
     files = record.get("files") or []
+    # `local_only`：作者/大体积原件（.zip 原始包、教程 mp4、构建输出 usdz）故意不进 git，
+    # 在全新 clone / CI 里缺失是预期行为，只能算告警；记录里仍要写明原因。
+    local_only = [relative(f) for f in (record.get("local_only") or [])]
     if status == DOWNLOADED:
         report.check(f"{rid}:files_declared", bool(files), {"count": len(files)},
                      severity="error")
         missing_files = [relative(f) for f in files
-                         if not os.path.isfile(os.path.join(PROJECT_ROOT, f))]
+                         if relative(f) not in local_only
+                         and not os.path.isfile(os.path.join(PROJECT_ROOT, f))]
         report.check(f"{rid}:files_exist", not missing_files, {"missing": missing_files},
                      severity="error")
+        absent_local = [p for p in local_only
+                        if not os.path.isfile(os.path.join(PROJECT_ROOT, p))]
+        if local_only:
+            report.check(f"{rid}:local_only_absent", True,
+                         {"absent_expected_off_git": absent_local}, severity="warn")
         pkg_sha = (record.get("package_sha256") or "").upper()
         packages = [f for f in files if f.lower().endswith(".zip")]
         if pkg_sha and packages:
             actual = [sha256_of(os.path.join(PROJECT_ROOT, f)) for f in packages
                       if os.path.isfile(os.path.join(PROJECT_ROOT, f))]
-            match = bool(actual) and all(a == pkg_sha for a in actual)
-            report.check(f"{rid}:checksum_matches", match,
-                         {"declared": pkg_sha, "actual": actual}, severity="error")
+            if not actual and all(relative(p) in local_only for p in packages):
+                # 校验和只能对着本地原件核；原件不在场就没有可核对象，不能判失败。
+                report.check(f"{rid}:checksum_unverifiable_off_git", True,
+                             {"declared": pkg_sha, "reason": "package is local_only"},
+                             severity="warn")
+            else:
+                match = bool(actual) and all(a == pkg_sha for a in actual)
+                report.check(f"{rid}:checksum_matches", match,
+                             {"declared": pkg_sha, "actual": actual}, severity="error")
     else:
         report.check(f"{rid}:no_files_when_not_downloaded", not files,
                      {"status": status, "files": len(files)}, severity="error")
