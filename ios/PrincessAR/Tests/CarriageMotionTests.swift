@@ -53,6 +53,8 @@ final class CarriageMotionTests: XCTestCase {
         let parked = CarriageMotion.pose(phase: .carriageStopping, progress: 1, geometry: geometry)
         XCTAssertEqual(parked.offset.x, 0, accuracy: 1e-5, "到站后必须正好停在停车点")
         XCTAssertTrue(parked.isParked)
+        XCTAssertEqual(parked.distance, geometry.travelDistance, accuracy: 1e-4,
+                       "到站时累计行程正好等于行驶距离")
         XCTAssertEqual(parked.wheelSpin,
                        geometry.travelDistance / geometry.wheelRadius, accuracy: 1e-4,
                        "车轮累计转角 = 行程 / 半径")

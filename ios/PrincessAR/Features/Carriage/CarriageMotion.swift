@@ -22,10 +22,14 @@ public struct CarriagePose: Equatable, Sendable {
     public var wheelSpin: Float
     /// 车门开合角（弧度），0 = 关，负值 = 打开。
     public var doorAngle: Float
+    /// 已走过的距离（米）。车轮转角由它推出来，马匹步态也由它推出来，
+    /// 所以"轮子转几圈"和"马腿迈几步"永远不会打架。
+    public var distance: Float
     /// 是否已经停稳（车轮不再转）。
     public var isParked: Bool
 
-    public static let rest = CarriagePose(offset: .zero, wheelSpin: 0, doorAngle: 0, isParked: true)
+    public static let rest = CarriagePose(offset: .zero, wheelSpin: 0, doorAngle: 0,
+                                          distance: 0, isParked: true)
 }
 
 /// 入场参数。默认值与 `EntranceTimeline` 的阶段时长无关——这里只管"走多远、
@@ -109,10 +113,12 @@ public enum CarriageMotion {
                                   geometry.parkOffsetY,
                                   geometry.parkOffsetX)
         // 车轮转角 = 行程 / 半径。倒车（被打断回起点）时同样按时长连续变化。
-        let spin = travelled * geometry.travelDistance / max(geometry.wheelRadius, 0.01)
+        let distance = travelled * geometry.travelDistance
+        let spin = distance / max(geometry.wheelRadius, 0.01)
         let angle = doorAngle(phase: phase, progress: progress, geometry: geometry)
         let parked = travelled >= 1.0 && phase != .aborted
-        return CarriagePose(offset: offset, wheelSpin: spin, doorAngle: angle, isParked: parked)
+        return CarriagePose(offset: offset, wheelSpin: spin, doorAngle: angle,
+                            distance: distance, isParked: parked)
     }
 
     /// 公主下车时的位移：从车门位置走回她自己的站位。

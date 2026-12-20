@@ -68,6 +68,29 @@ final class CarriageControllerTests: XCTestCase {
         XCTAssertEqual(abs(door.orientation.angle), 0, accuracy: 1e-4)
     }
 
+    func testApplySwingsHorseLegs() throws {
+        let controller = try loadOrSkip()
+        let root = try XCTUnwrap(controller.root)
+        let leg = try XCTUnwrap(root.findEntity(named: CarriageNode.horseLegFrontLeft.rawValue),
+                                "马匹左前腿必须是独立 pivot")
+        let tail = try XCTUnwrap(root.findEntity(named: CarriageNode.horseTail.rawValue))
+        var pose = CarriagePose(offset: .zero, wheelSpin: 0, doorAngle: 0, isParked: false)
+        pose.distance = 2.0
+
+        let horse = HorsePose(legFrontLeft: 0.3, legFrontRight: -0.3,
+                              legRearLeft: -0.3, legRearRight: 0.3,
+                              neck: 0.05, tail: 0.08)
+        controller.apply(pose, horse: horse, origin: .zero)
+        XCTAssertEqual(abs(leg.orientation.angle), 0.3, accuracy: 1e-4,
+                       "马腿必须按 HorsePose 摆动")
+        XCTAssertEqual(abs(tail.orientation.angle), 0.08, accuracy: 1e-4)
+
+        // 停稳后必须回到站立姿势，否则马会静止在原地踏步。
+        controller.apply(pose, horse: .rest, origin: .zero)
+        XCTAssertEqual(abs(leg.orientation.angle), 0, accuracy: 1e-4)
+        XCTAssertEqual(abs(tail.orientation.angle), 0, accuracy: 1e-4)
+    }
+
     func testSetHiddenTogglesRootAndUnloadClears() throws {
         let controller = try loadOrSkip()
         let root = try XCTUnwrap(controller.root)

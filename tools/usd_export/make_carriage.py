@@ -89,9 +89,121 @@ def _wheel(name, location, radius, collection):
     return obj, hub
 
 
+def _empty(name, location, collection, size=0.2):
+    import bpy
+
+    pivot = bpy.data.objects.new(name, None)
+    pivot.empty_display_size = size
+    pivot.location = location
+    collection.objects.link(pivot)
+    return pivot
+
+
+def _child_box(name, parent, local_location, size, collection, bevel=0.02, rotation_x=0.0):
+    """A box parented to a pivot, so one rotation on the pivot moves the whole limb.
+
+    `matrix_parent_inverse` must stay identity: then the child's location is read
+    in the pivot's local frame, which is exactly what the leg/neck pivots need.
+    (A non-identity inverse would cancel the pivot's own transform and leave the
+    child sitting at its raw local coordinates — that is what broke the first
+    horse build: legs appeared detached from the body.)
+    """
+    from mathutils import Euler, Matrix
+
+    box = _box(name, (0, 0, 0), size, collection, bevel=bevel)
+    box.parent = parent
+    box.matrix_parent_inverse = Matrix.Identity(4)
+    box.location = local_location
+    if rotation_x:
+        box.rotation_euler = Euler((rotation_x, 0, 0), "XYZ")
+    return box
+
+
+# Horse blockout (metres). A pony-sized horse so it reads as "fairy-tale pony"
+# next to a 1.60 m princess instead of dwarfing the carriage.
+HORSE_Y = 1.80                     # body centre, in front of the carriage
+HORSE_BODY_L, HORSE_BODY_W, HORSE_BODY_H = 1.10, 0.44, 0.48
+HORSE_BELLY_Z = 0.86               # leg pivots sit here; legs reach the ground
+HORSE_BODY_Z = HORSE_BELLY_Z + HORSE_BODY_H / 2
+HORSE_LEG_X = 0.15
+HORSE_FRONT_Y = 0.40
+HORSE_REAR_Y = -0.44
+
+
+def _build_horse(root, nodes):
+    """A node-named blockout horse: 4 leg pivots + neck + head + tail.
+
+    Same contract style as the carriage: the app rotates `Horse_Leg_*` about
+    local X to make the trot, and `Horse_Neck` / `Horse_Tail` for secondary
+    motion. Nothing is baked, so the gait length always equals the distance
+    actually travelled.
+    """
+    from mathutils import Matrix
+
+    nodes["Horse_Body"] = _box("Horse_Body", (0, HORSE_Y, HORSE_BODY_Z),
+                               (HORSE_BODY_W, HORSE_BODY_L, HORSE_BODY_H), root, bevel=0.06)
+    # Chest / rump blocks round the barrel off without a subdivision modifier.
+    _box("Horse_Chest", (0, HORSE_Y + HORSE_BODY_L / 2 - 0.08, HORSE_BODY_Z + 0.02),
+         (HORSE_BODY_W * 0.92, 0.34, HORSE_BODY_H * 1.06), root, bevel=0.07)
+    _box("Horse_Rump", (0, HORSE_Y - HORSE_BODY_L / 2 + 0.10, HORSE_BODY_Z + 0.01),
+         (HORSE_BODY_W * 0.94, 0.30, HORSE_BODY_H * 1.02), root, bevel=0.07)
+
+    # Neck: pivot at the withers, box leans forward; head hangs off its tip.
+    neck_pivot = _empty("Horse_Neck", (0, HORSE_Y + 0.48, 1.16), root)
+    _child_box("Horse_NeckMesh", neck_pivot, (0, 0.09, 0.19), (0.19, 0.19, 0.46), root,
+               bevel=0.05, rotation_x=-0.50)
+    # Mane runs along the neck's top edge, so it inherits every neck rotation.
+    _child_box("Horse_Mane", neck_pivot, (0, 0.03, 0.22), (0.06, 0.09, 0.42), root,
+               bevel=0.02, rotation_x=-0.50)
+
+    head_pivot = _empty("Horse_Head", (0.0, 0.24, 0.40), root)
+    head_pivot.parent = neck_pivot
+    head_pivot.matrix_parent_inverse = Matrix.Identity(4)
+    _child_box("Horse_HeadMesh", head_pivot, (0, 0.12, 0), (0.21, 0.48, 0.20), root,
+               bevel=0.06, rotation_x=0.10)
+    _child_box("Horse_Muzzle", head_pivot, (0, 0.30, -0.05), (0.15, 0.14, 0.13), root,
+               bevel=0.04, rotation_x=0.10)
+    for sx, name in ((1, "Horse_Ear_L"), (-1, "Horse_Ear_R")):
+        _child_box(name, head_pivot, (sx * 0.06, 0.03, 0.11), (0.05, 0.05, 0.13), root,
+                   bevel=0.02, rotation_x=-0.10)
+    nodes["Horse_Head"] = head_pivot
+    nodes["Horse_Neck"] = neck_pivot
+
+    # Legs: pivot at hip/shoulder, upper + lower + hoof parented underneath.
+    legs = {}
+    for tag, sy in (("F", 1), ("R", -1)):
+        for side, sx in (("L", 1), ("R", -1)):
+            name = f"Horse_Leg_{tag}{side}"
+            y = HORSE_Y + (HORSE_FRONT_Y if sy > 0 else HORSE_REAR_Y)
+            pivot = _empty(name, (sx * HORSE_LEG_X, y, HORSE_BELLY_Z), root, size=0.12)
+            _child_box(f"{name}_Upper", pivot, (0, 0, -0.22), (0.13, 0.14, 0.44), root,
+                       bevel=0.03)
+            _child_box(f"{name}_Lower", pivot, (0, 0, -0.62), (0.095, 0.10, 0.40), root,
+                       bevel=0.03)
+            _child_box(f"{name}_Hoof", pivot, (0, 0.01, -0.83), (0.11, 0.15, 0.07), root,
+                       bevel=0.02)
+            legs[name] = pivot
+            nodes[name] = pivot
+
+    # Tail: pivot at the rump top, hangs back and down.
+    tail_pivot = _empty("Horse_Tail", (0, HORSE_Y - HORSE_BODY_L / 2 + 0.02, 1.30), root)
+    _child_box("Horse_TailMesh", tail_pivot, (0, -0.05, -0.22), (0.09, 0.11, 0.50), root,
+               bevel=0.04, rotation_x=0.42)
+    nodes["Horse_Tail"] = tail_pivot
+
+    HorseSpec = {
+        "body_length_m": HORSE_BODY_L,
+        "withers_height_m": round(HORSE_BODY_Z + HORSE_BODY_H / 2, 3),
+        "leg_pivot_z_m": HORSE_BELLY_Z,
+        "front_leg_y_m": round(HORSE_Y + HORSE_FRONT_Y, 3),
+        "rear_leg_y_m": round(HORSE_Y + HORSE_REAR_Y, 3),
+    }
+    return legs, HorseSpec
+
+
 def build(report):
     import bpy
-    from mathutils import Vector
+    from mathutils import Matrix, Vector
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -136,6 +248,7 @@ def build(report):
     root.objects.link(door_pivot)
     door_panel = _box("DoorPanel", (0, 0, 0), (0.05, DOOR_W, DOOR_H), root, bevel=0.015)
     door_panel.parent = door_pivot
+    door_panel.matrix_parent_inverse = Matrix.Identity(4)
     door_panel.location = (0.0, -DOOR_W / 2, DOOR_H / 2 + 0.02)
     nodes["Door"] = door_pivot
 
@@ -153,13 +266,14 @@ def build(report):
         root.objects.link(lantern)
         nodes[name] = lantern
 
-    # Shafts: two poles where the (missing) horses would be harnessed.
+    # Shafts: two poles running forward to the horse.
     for sx, name in ((1, "Shaft_L"), (-1, "Shaft_R")):
         _box(name, (sx * 0.32, BODY_L / 2 + 0.55, FLOOR_Z - 0.10),
              (0.05, 1.10, 0.05), root, bevel=0.0)
 
-    # One material for the whole blockout: warm lacquer + gold trim would need
-    # textures, which a blockout deliberately avoids.
+    # One material for the carriage blockout: warm lacquer + gold trim would need
+    # textures, which a blockout deliberately avoids. Assigned *before* the horse
+    # is built so the two never share a colour.
     material = bpy.data.materials.new("CarriageBlockout")
     material.use_nodes = True
     principled = material.node_tree.nodes.get("Principled BSDF")
@@ -169,6 +283,34 @@ def build(report):
         principled.inputs["Roughness"].default_value = 0.45
     for obj in root.objects:
         if obj.type == "MESH":
+            obj.data.materials.append(material)
+
+    # Horse: the blockout answer to "马匹奔跑" — legs are pivots the app swings.
+    legs, horse_spec = _build_horse(root, nodes)
+    # Tugs link the shaft tips to the horse's chest so it doesn't look unharnessed.
+    for sx in (1, -1):
+        _box(f"Tug_{'L' if sx > 0 else 'R'}",
+             (sx * 0.30, BODY_L / 2 + 1.02, FLOOR_Z - 0.06),
+             (0.035, 0.62, 0.035), root, bevel=0.0)
+
+    coat = bpy.data.materials.new("HorseCoat")
+    coat.use_nodes = True
+    coat_bsdf = coat.node_tree.nodes.get("Principled BSDF")
+    if coat_bsdf is not None:
+        coat_bsdf.inputs["Base Color"].default_value = (0.84, 0.83, 0.80, 1)
+        coat_bsdf.inputs["Roughness"].default_value = 0.55
+    hair = bpy.data.materials.new("HorseHair")
+    hair.use_nodes = True
+    hair_bsdf = hair.node_tree.nodes.get("Principled BSDF")
+    if hair_bsdf is not None:
+        hair_bsdf.inputs["Base Color"].default_value = (0.34, 0.29, 0.33, 1)
+        hair_bsdf.inputs["Roughness"].default_value = 0.70
+    for obj in root.objects:
+        if obj.type != "MESH":
+            continue
+        if obj.name.startswith("Horse_"):
+            obj.data.materials.append(hair if ("Mane" in obj.name or "Tail" in obj.name) else coat)
+        elif obj.name.startswith("Tug_"):
             obj.data.materials.append(material)
 
     meshes = [o for o in root.objects if o.type == "MESH"]
@@ -189,6 +331,14 @@ def build(report):
     report.check("door_is_separate_node", "Door" in nodes, severity="error")
     report.check("four_wheels", sum(1 for n in nodes if n.startswith("Wheel_")) == 4,
                  severity="error")
+    report.check("horse_four_legs",
+                 sum(1 for n in nodes if n.startswith("Horse_Leg_")) == 4,
+                 severity="error")
+    report.check("horse_legs_are_pivots",
+                 all(getattr(v, "type", None) == "EMPTY"
+                     for k, v in nodes.items() if k.startswith("Horse_Leg_")),
+                 severity="error")
+    report.metric("horse", horse_spec)
     report.check("low_poly", triangles < 12000, {"triangles": triangles}, severity="warn")
 
     # Frame range is irrelevant for a static asset; keep a 1-frame scene so the

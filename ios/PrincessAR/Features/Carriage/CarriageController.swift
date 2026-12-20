@@ -21,6 +21,14 @@ public enum CarriageNode: String, CaseIterable {
     case wheelRearLeft = "Wheel_RL"
     case wheelRearRight = "Wheel_RR"
     case door = "Door"
+    // 马匹：四条腿 + 脖子 + 尾巴。腿也是 pivot，绕本地 X 轴摆动。
+    case horseNeck = "Horse_Neck"
+    case horseHead = "Horse_Head"
+    case horseLegFrontLeft = "Horse_Leg_FL"
+    case horseLegFrontRight = "Horse_Leg_FR"
+    case horseLegRearLeft = "Horse_Leg_RL"
+    case horseLegRearRight = "Horse_Leg_RR"
+    case horseTail = "Horse_Tail"
 
     /// 会滚动的节点：绕本地 X 轴旋转。
     public var spins: Bool {
@@ -31,6 +39,22 @@ public enum CarriageNode: String, CaseIterable {
             return false
         }
     }
+
+    /// 需要马匹步态驱动的节点。
+    public var leg: HorseLeg? {
+        switch self {
+        case .horseLegFrontLeft: return .frontLeft
+        case .horseLegFrontRight: return .frontRight
+        case .horseLegRearLeft: return .rearLeft
+        case .horseLegRearRight: return .rearRight
+        default: return nil
+        }
+    }
+}
+
+/// 四条腿的枚举顺序，方便测试与驱动代码共用同一份"哪条腿"的映射。
+public enum HorseLeg: String, CaseIterable {
+    case frontLeft, frontRight, rearLeft, rearRight
 }
 
 public final class CarriageController {
@@ -68,7 +92,9 @@ public final class CarriageController {
     }
 
     /// 应用一帧姿态。`origin` 是停车点在父坐标系里的位置。
-    public func apply(_ pose: CarriagePose, origin: SIMD3<Float> = .zero) {
+    /// `horse` 默认是静止姿态，所以只想摆马车时不必传。
+    public func apply(_ pose: CarriagePose, horse: HorsePose = .rest,
+                      origin: SIMD3<Float> = .zero) {
         guard let root else { return }
         root.position = origin + pose.offset
 
@@ -79,6 +105,33 @@ public final class CarriageController {
         }
         if let door = root.findEntity(named: CarriageNode.door.rawValue) {
             door.orientation = simd_quatf(angle: pose.doorAngle, axis: SIMD3<Float>(0, 0, 1))
+        }
+        applyHorse(horse)
+    }
+
+    /// 马匹：四条腿绕本地 X 轴摆动，脖子与尾巴做次级运动。
+    /// 每帧都整份写上去（包括 0），所以停稳后腿会自然回到站立姿势。
+    private func applyHorse(_ horse: HorsePose) {
+        guard let root else { return }
+        let xAxis = SIMD3<Float>(1, 0, 0)
+        for node in CarriageNode.allCases where node.leg != nil {
+            guard let entity = root.findEntity(named: node.rawValue) else { continue }
+            let angle: Float
+            switch node.leg {
+            case .frontLeft: angle = horse.legFrontLeft
+            case .frontRight: angle = horse.legFrontRight
+            case .rearLeft: angle = horse.legRearLeft
+            case .rearRight: angle = horse.legRearRight
+            case .none: angle = 0
+            }
+            entity.orientation = simd_quatf(angle: angle, axis: xAxis)
+        }
+        if let neck = root.findEntity(named: CarriageNode.horseNeck.rawValue) {
+            neck.orientation = simd_quatf(angle: horse.neck, axis: xAxis)
+        }
+        // 尾巴住在 Z 轴上：绕 Z 摆才能左右甩，而不是前后抬。
+        if let tail = root.findEntity(named: CarriageNode.horseTail.rawValue) {
+            tail.orientation = simd_quatf(angle: horse.tail, axis: SIMD3<Float>(0, 0, 1))
         }
     }
 

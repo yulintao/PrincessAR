@@ -41,25 +41,30 @@ public final class PrincessARViewModel: ObservableObject {
     let arbiter = GestureArbiter()
     let entranceMachine: CarriageEntranceStateMachine
     let carriage: CarriageController
+    let horseGeometry: HorseGeometry
 
     private weak var arView: ARView?
     private var activeGesture: GestureIntent?
     private var entranceTimer: Timer?
     private var princessHomePosition: SIMD3<Float> = .zero
     private var isCarriageLoaded = false
+    /// 上一帧的行程（米），用来推这一帧的马速。
+    private var lastEntranceDistance: Float = 0
 
     public init(stateMachine: SceneStateMachine = SceneStateMachine(),
                 sessionController: ARSessionController = ARSessionController(),
                 sceneManager: ARSceneManager = ARSceneManager(),
                 dances: [Dance]? = nil,
                 entranceTimeline: EntranceTimeline = EntranceTimeline(),
-                carriageGeometry: CarriageGeometry = .blockout) {
+                carriageGeometry: CarriageGeometry = .blockout,
+                horseGeometry: HorseGeometry = .blockout) {
         self.stateMachine = stateMachine
         self.sessionController = sessionController
         self.sceneManager = sceneManager
         self.placementManager = ARPlacementManager(sceneManager: sceneManager)
         self.entranceMachine = CarriageEntranceStateMachine(timeline: entranceTimeline)
         self.carriage = CarriageController(geometry: carriageGeometry)
+        self.horseGeometry = horseGeometry
 
         let resolvedDances = dances ?? ((try? DanceCatalog.bundled().dances) ?? [])
         self.dances = resolvedDances
@@ -308,6 +313,7 @@ public final class PrincessARViewModel: ObservableObject {
         guard entranceMachine.start() else { return }
 
         princessHomePosition = princessEntity.position
+        lastEntranceDistance = 0
         carriage.setHidden(false)
         if !stateMachine.transition(to: .entering, reason: "carriage entrance start") {
             entranceMachine.abort(reason: "scene state refused")
@@ -361,7 +367,15 @@ public final class PrincessARViewModel: ObservableObject {
             : 1
         let pose = CarriageMotion.pose(phase: phase, progress: progress,
                                        geometry: carriage.geometry)
-        carriage.apply(pose, origin: princessHomePosition)
+        // 马腿摆幅跟着"实际速度"走：这一帧走了多少米 ÷ 帧间隔。
+        // 缓出到站时速度趋零，腿自然停下，不需要另写一段"停车动画"。
+        let speed: Float = delta > 0
+            ? max(0, (pose.distance - lastEntranceDistance) / Float(delta))
+            : 0
+        lastEntranceDistance = pose.distance
+        let horse = HorseGait.pose(distance: pose.distance, speed: speed,
+                                   geometry: horseGeometry)
+        carriage.apply(pose, horse: horse, origin: princessHomePosition)
 
         if let entity = princess.entity {
             switch phase {
