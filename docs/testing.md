@@ -63,3 +63,23 @@ e:\ProgramData\miniconda3\python.exe scripts\convert_assets.py `
 ## 6. 失败与阻塞的写法
 
 不允许"大概能跑"。一律按：`现象 → 复现步骤 → 报告路径 → 已排除的原因 → 下一步`。
+
+## 7. iOS 单测与实现的对应关系（P2 实际落地）
+
+工程由 `ios/project.yml`（XcodeGen）生成，`xcodegen generate` → `xcodebuild test -scheme PrincessAR`。
+测试文件与第 4 节用例的映射：
+
+| 测试文件 | 覆盖（对应第 4 节） | 数量 |
+| --- | --- | --- |
+| `Tests/SceneStateMachineTests.swift` | 状态迁移、非法迁移拒绝、error/recover、观察者事件、reset | 10 |
+| `Tests/GestureArbiterTests.swift` | 手势仲裁：各状态允许的意图、dancing 下禁放置、并发手势互斥、夹紧 | 6 |
+| `Tests/AnimationManagerTests.swift` | 动画装载/播放/暂停/过渡/停止、重复播放拒绝、hook 失败上报、结束回调只对非循环生效 | 10 |
+| `Tests/DanceCatalogTests.swift` | 舞蹈清单校验（空/重复 id/非法字段）、内建两条舞蹈 | 5 |
+| `Tests/AudioManagerTests.swift` | play/pause/resume/stop、缺文件/缺后端/未播先续、`synchronizeAudio` 偏差 >100 ms 才纠偏 | 6 |
+| `Tests/PrincessControllerTests.swift` | 未装载时播动作报错、缩放夹紧 0.5–2.0、绕 Y 轴旋转累加、reset、舞蹈过渡、卸载清状态 | 7 |
+| `Tests/ARSessionTests.swift` | `ARAvailabilityEvaluator` 五态矩阵、不可用时 `startSession` 抛错、pause 幂等、错误广播、配置含 horizontal | 8（含 1 条真机 skip） |
+
+设计约束：可测逻辑（状态机、手势仲裁、动画账本、音频、清单）一律走协议/闭包注入，不 import RealityKit 的重逻辑不进单测；`RealityKitPrincessAnimator` 通过 `entity` 注入让 `PrincessController` 能用空 `Entity` 测变换。
+
+**边界（必须如实写）**：模拟器上 `ARWorldTrackingConfiguration.isSupported == false`，所以 `startSession()` 在 CI 里走的是"拒绝启动并报错"分支，这验证的是**兜底逻辑**，不是 AR 跟踪本身。真机 AR 只能按第 5 节人工清单执行。
+

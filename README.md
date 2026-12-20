@@ -75,6 +75,22 @@ e:\ProgramData\miniconda3\python.exe tools/motion_conversion/analyze_dance.py `
 
 Windows 上该脚本会明确拒绝执行，而不是假装构建。CI 用 `.github/workflows/ios-build.yml` 的 macOS runner。
 
+## iOS 工程（P2）
+
+工程文件不入库：`ios/project.yml` 是唯一真相源，`.xcodeproj` 由 XcodeGen 在 macOS 上生成。
+
+```bash
+# macOS（或远程 Xcode 机器）
+brew install xcodegen
+./scripts/ios_test.sh                     # 生成工程 → 模拟器编译 → 跑单测
+./scripts/ios_test.sh --destination 'platform=iOS Simulator,name=iPhone 15'
+./scripts/ios_test.sh device              # 真机编译（需签名，不做单测）
+```
+
+Windows 上 `scripts/ios_test.sh` 会直接 `exit 3`，不会假装构建。CI 用 `.github/workflows/ios-build.yml`（macos-latest，先 `xcodegen generate` 再 build+test）。
+
+占位模型 `ios/PrincessAR/Resources/PrincessPlaceholder.usdz` 由 `assets/export/samples/humanoid_dance.usdz` 拷入（自建人形 rig + CC0 舞蹈数据），只用于验证加载/播放链路，不是产品美术。真实公主模型到位后替换同名文件即可，代码不用改。
+
 ## 目录
 
 ```

@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "generated_by": "tools/validation/validate_assets.py",
-  "total": 7,
+  "total": 8,
   "status_counts": {
     "blocked": 3,
     "rejected": 1,
-    "downloaded": 3
+    "downloaded": 4
   },
   "assets": [
     {
@@ -203,6 +203,24 @@
         "The groove-bone manual explains that MMD models need a グルーブ bone for this motion, which matters when mapping onto a humanoid princess rig."
       ],
       "usage_in_project": "Reference/licence evidence only, never shipped in the app bundle"
+    },
+    {
+      "id": "internal_humanoid_placeholder",
+      "name": "HumanoidPlaceholderRig",
+      "type": "character",
+      "source_url": "generated locally by tools/mmd_import/build_template_rig.py",
+      "author": "PrincessAR project (generated rig); motion data: DiSK (BowlRoll 243140)",
+      "license": "CC0-1.0 (motion data) + project-authored rig geometry (no third-party art)",
+      "commercial_use": true,
+      "modification_allowed": true,
+      "redistribution_allowed": true,
+      "download_status": "downloaded",
+      "note": "Not a product asset. A 1.591 m 54-joint box-skeleton built from the bone names actually used by the CC0 dance, used only to verify the PMX/VMD -> USDZ -> RealityKit pipeline before a licensed princess model exists. Ships as ios/PrincessAR/Resources/PrincessPlaceholder.usdz so P2 can load and play a real skeletal animation; it must be replaced by a properly licensed character before any release.",
+      "release_blocking": true,
+      "files": [
+        "assets/export/samples/humanoid_dance.usdz",
+        "ios/PrincessAR/Resources/PrincessPlaceholder.usdz"
+      ]
     }
   ]
 }

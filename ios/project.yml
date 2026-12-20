@@ -1,0 +1,79 @@
+# XcodeGen spec — the project file is generated, never hand-edited.
+# Regenerate on macOS:  cd ios && xcodegen generate
+# XcodeGen keeps the iOS project reproducible from a text file, which is the
+# only way to author it from a Windows machine without an Xcode GUI.
+
+name: PrincessAR
+options:
+  bundleIdPrefix: com.princessar
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
+    GCC_TREAT_WARNINGS_AS_ERRORS: NO
+
+targets:
+  PrincessAR:
+    type: application
+    platform: iOS
+    sources:
+      - path: PrincessAR
+        excludes:
+          - "Tests/**"
+          - "Info.plist"
+    resources:
+      - path: PrincessAR/Resources
+    info:
+      path: PrincessAR/Info.plist
+      properties:
+        CFBundleDisplayName: PrincessAR
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSCameraUsageDescription: "相机用于 AR 空间定位，把 3D 公主放置在真实地面上。画面只在设备本地处理，不会上传。"
+        UIRequiredDeviceCapabilities: [arm64, arkit]
+        UILaunchScreen:
+          UIColorName: ""
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.princessar.app
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        GENERATE_INFOPLIST_FILE: NO
+
+  PrincessAR-Tests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: PrincessAR/Tests
+    dependencies:
+      - target: PrincessAR
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.princessar.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/PrincessAR.app/PrincessAR"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  PrincessAR:
+    build:
+      targets:
+        PrincessAR: all
+        PrincessAR-Tests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - PrincessAR-Tests

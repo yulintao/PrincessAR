@@ -1,0 +1,124 @@
+//
+//  RootView.swift
+//  PrincessAR
+//
+//  主界面：AR 画面 + 悬浮 HUD。HUD 只占上下安全区，不遮挡公主主体。
+//
+
+import SwiftUI
+
+public struct RootView: View {
+
+    @StateObject private var viewModel = PrincessARViewModel()
+    @State private var showsDancePicker = false
+
+    public init() {}
+
+    public var body: some View {
+        ZStack {
+            ARContainerView(viewModel: viewModel)
+                .ignoresSafeArea()
+
+            VStack {
+                topStatus
+                Spacer()
+                bottomControls
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+
+            if viewModel.state == .loading {
+                LoadingOverlay(message: viewModel.statusMessage)
+            }
+        }
+        .alert("AR 暂时不可用",
+               isPresented: Binding(
+                get: { viewModel.errorMessage != nil },
+                set: { presented in if !presented { viewModel.dismissError() } }),
+               presenting: viewModel.errorMessage) { _ in
+            Button("重试") { viewModel.resetScene() }
+            Button("知道了", role: .cancel) { viewModel.dismissError() }
+        } message: { message in
+            Text(message)
+        }
+        .sheet(isPresented: $showsDancePicker) {
+            DancePickerView(viewModel: viewModel)
+        }
+    }
+
+    private var topStatus: some View {
+        HStack(spacing: 10) {
+            Image(systemName: statusIcon)
+                .font(.system(size: 14, weight: .semibold))
+            Text(viewModel.statusMessage)
+                .font(.system(size: 13, weight: .medium))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .foregroundStyle(.primary)
+        .accessibilityIdentifier("statusBanner")
+    }
+
+    private var statusIcon: String {
+        switch viewModel.state {
+        case .detecting: return "square.dashed"
+        case .ready: return "hand.tap"
+        case .dancing: return "music.note"
+        case .error: return "exclamationmark.triangle"
+        default: return "sparkles"
+        }
+    }
+
+    private var bottomControls: some View {
+        HStack(spacing: 14) {
+            controlButton(systemName: "arrow.counterclockwise", label: "重置") {
+                viewModel.resetScene()
+            }
+            controlButton(systemName: viewModel.isMusicEnabled ? "speaker.wave.2.fill" : "speaker.slash",
+                          label: "音乐") {
+                viewModel.toggleMusic()
+            }
+            controlButton(systemName: "list.bullet", label: "舞蹈") {
+                showsDancePicker = true
+            }
+            Button {
+                viewModel.toggleDance()
+            } label: {
+                Label(viewModel.state == .dancing ? "停止跳舞" : "跳舞",
+                      systemImage: viewModel.state == .dancing ? "stop.fill" : "figure.dance")
+                    .font(.system(size: 15, weight: .semibold))
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            .disabled(!(viewModel.state == .idle || viewModel.state == .dancing))
+            .accessibilityIdentifier("danceButton")
+        }
+    }
+
+    private func controlButton(systemName: String, label: String,
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: systemName).font(.system(size: 16, weight: .medium))
+                Text(label).font(.system(size: 10, weight: .medium))
+            }
+            .frame(width: 52, height: 48)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+}
+
+struct LoadingOverlay: View {
+    let message: String
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+            Text(message).font(.system(size: 14))
+        }
+        .padding(24)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+}

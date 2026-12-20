@@ -22,11 +22,13 @@ assets/export/**/*.usdz
 
 # macOS / Xcode
 .DS_Store
-ios/PrincessAR.xcodeproj/xcuserdata/
-ios/PrincessAR.xcodeproj/project.xcworkspace/xcuserdata/
+# The .xcodeproj is generated from ios/project.yml by XcodeGen on macOS;
+# it is a build product, never hand-edited and never committed.
+ios/PrincessAR.xcodeproj/
 ios/build/
 DerivedData/
 *.xcuserstate
+*.xcresult
 
 # Editors
 .vscode/

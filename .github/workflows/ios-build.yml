@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "ios/**"
+      - "scripts/ios_test.sh"
       - ".github/workflows/ios-build.yml"
   pull_request:
     paths:
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build-and-test:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,32 +23,34 @@ jobs:
           xcodebuild -version
           xcrun simctl list devices available | head -20
 
-      - name: Detect Xcode project
-        id: probe
+      - name: Generate Xcode project (XcodeGen)
         run: |
-          if [ -d "ios/PrincessAR.xcodeproj" ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::iOS project not generated yet (P2). Nothing to build; not reporting a fake success."
-          fi
+          brew install xcodegen || brew upgrade xcodegen
+          cd ios && xcodegen generate
 
-      - name: Build (skip when the project does not exist yet)
-        if: steps.probe.outputs.present == 'true'
+      - name: Build (simulator)
         run: |
           xcodebuild -project ios/PrincessAR.xcodeproj -scheme PrincessAR \
             -destination 'platform=iOS Simulator,name=iPhone 16' \
-            CODE_SIGNING_ALLOWED=NO build | xcbeautify || \
-          xcodebuild -project ios/PrincessAR.xcodeproj -scheme PrincessAR \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
-            CODE_SIGNING_ALLOWED=NO build
+            CODE_SIGNING_ALLOWED=NO build | tee xcodebuild-build.log
 
-      - name: Unit tests (simulator only; on-device acceptance is manual)
-        if: steps.probe.outputs.present == 'true'
+      - name: Unit tests (simulator — logic only)
         run: |
           xcodebuild test -project ios/PrincessAR.xcodeproj -scheme PrincessAR \
             -destination 'platform=iOS Simulator,name=iPhone 16' \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO | tee xcodebuild-test.log
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: princessar-xcode-logs
+          path: |
+            xcodebuild-build.log
+            xcodebuild-test.log
+          if-no-files-found: warn
 
       - name: Note on acceptance scope
-        run: echo "Simulator results do not count as on-device acceptance (see docs/testing.md)."
+        run: |
+          echo "Simulator tests verify the state machine, gesture arbitration, animation bookkeeping and audio control."
+          echo "On-device AR acceptance stays manual: see docs/testing.md section 5. Simulator results do not count as device acceptance."

@@ -102,3 +102,51 @@ verdict = `needs_humanoid_model`：动作本身完全合格，但**没有可承�
 - [ ] 换真实公主模型跑完整转换，产出 `princess.usdz` + `dance/helltaker_like.usdz` 与验收报告
 - [ ] 建立 Xcode 工程骨架（P2 起点），实现 ARSession + 平面检测 + 放置 + 旋转 + 缩放 + Idle/Dance + 音乐 + 重置
 - [ ] 真机跑通一次 RealityKit 播放（这是 USDZ 的最终验收线）
+
+---
+
+# 第 2 轮：P2 iOS AR MVP（代码已写完，等待远程 Xcode 首次编译）
+
+## 为什么要用 XcodeGen
+
+Windows 上没有 Xcode GUI，`.xcodeproj` 是二进制形态的工程文件，手写不可维护。因此工程以 `ios/project.yml` 为唯一真相源，在 macOS 上 `xcodegen generate` 生成，`.xcodeproj` 进 `.gitignore`。
+
+## 交付了什么
+
+| 层 | 文件 | 职责 |
+| --- | --- | --- |
+| 场景状态 | `Core/Scene/SceneState.swift`、`SceneStateMachine.swift` | 8 态迁移表（loading/detecting/ready/placed/idle/dancing/entering/error）、observer、history、fail/recover/reset |
+| AR 会话 | `Core/AR/ARSessionController.swift` | `ARSessionBacking` 协议注入、start/pause/resume/reset、`session(_:didFailWithError:)` 上报、事件广播 |
+| 能力检测 | `Core/AR/ARAvailability.swift` | world tracking 支持 + 相机授权 → 五态；不可用时不启动并如实报错 |
+| 场景 | `Core/AR/ARSceneManager.swift` | rootAnchor/锚点增删/重置/挂载 ARView |
+| 放置 | `Core/AR/ARPlacementManager.swift` | 现有平面优先 + 水平面兜底 raycast、放置/替换/移除、平面计数 |
+| 手势 | `Core/AR/ARGestureController.swift` | 纯逻辑 `GestureArbiter`：按状态给出允许的意图、并发互斥、旋转/缩放夹紧 |
+| 动画 | `Core/Animation/AnimationManager.swift`、`PrincessAnimator.swift` | 统一动画账本（注册/播放/暂停/过渡/停止/结束回调）；RealityKit 播放器按 name/suffix/contains 匹配 clip |
+| 音频 | `Core/Audio/AudioManager.swift` | `AudioPlaying` 协议、play/pause/resume/stop、`synchronizeAudio` 纠偏、`AVPlayerAdapter` |
+| 公主 | `Features/Princess/PrincessController.swift` | 加载 USDZ、Idle/Walk/Dance、绕 Y 旋转、缩放夹紧 0.5–2.0、reset |
+| 舞蹈 | `Features/Dance/DanceCatalog.swift` | 清单校验（空/重复 id/非法字段）+ 内建两条 CC0 舞蹈 |
+| 视图模型 | `App/PrincessARViewModel.swift` | 装配 managers、状态→UI 文案、点击/旋转/缩放、舞蹈与音乐开关、重置后重载 |
+| UI | `UI/ARContainerView.swift`、`RootView.swift`、`DancePickerView.swift` | UIViewRepresentable 包 ARView + 手势、状态胶囊、底部四按钮、加载遮罩、错误弹窗 |
+| 测试 | `Tests/*.swift`（7 个文件） | 52 条断言用例，见 `docs/testing.md` 第 7 节 |
+
+占位模型：`assets/export/samples/humanoid_dance.usdz` → `ios/PrincessAR/Resources/PrincessPlaceholder.usdz`（283.1 KB，54 关节，自建 rig + CC0 舞蹈），授权说明记在 `assets/licenses/internal_humanoid_placeholder.json`，明确标 `release_blocking`。
+
+## 设计取舍（为"能测"服务）
+
+- 重逻辑（ARKit/RealityKit）与可测逻辑（状态机/仲裁/账本/音频）分离，后者只依赖 Foundation，能在模拟器上跑。
+- 全部外部依赖走注入：`ARSessionBacking`（假会话）、`AudioPlaying`（假音频后端）、AnimationManager 的 `playHook/stopHook`（记录调用），`PrincessController` 可注入空 `Entity` 测变换。
+- `AnimationManager` 是唯一允许改动画状态的入口，避免多个动画同时操作同一套骨骼（任务书第 6 节硬要求）。
+
+## 必须如实说明的边界
+
+- **Swift 代码尚未编译过**：Windows 无 Xcode/Swift 工具链，本轮只做了静态自检（已修 7 处预见问题：重复 `GestureIntent ==` 扩展、`.alert` 改 `isPresented+presenting`、`private(set)` 计数越权赋值、`stopAnimation(resource:)` 改 `stopAllAnimations()`、`makeUIView` 里跨 actor 调用改 `MainActor.assumeIsolated`、舞蹈 clip 名从 `motionName` 改 `dance.id`、`UIRequiredDeviceCapabilities` 从 `armv7` 改 `arm64+arkit`）。首次 `xcodebuild` 预期仍会暴露若干错误。
+- 模拟器上 `ARWorldTrackingConfiguration.isSupported == false`，所以 CI 里 `startSession()` 走的是"拒绝启动"分支——验证兜底，不验证跟踪。
+- 占位模型里没有 `idle` 动画，Idle 播放会失败并被 `try?` 吞掉（模型显示静态姿态）。真实模型到位后两者都会有。
+- 音乐资源尚无（CC0 音频未选定），`toggleMusic()` 目前只会是空操作的成功路径。
+
+## 下一轮（等远程 Xcode 输出）
+
+1. 远程机器上 `./scripts/ios_test.sh` → 把首编译错误逐条修掉，直到 `xcodebuild test` 全绿。
+2. 真实公主模型（用户拍板路径 1/2）→ 换 `PrincessPlaceholder.usdz` → 真机走 `docs/testing.md` 第 5 节 8 条。
+3. P3 马车入场（状态机已预留 `entering`）。
+

@@ -1,0 +1,134 @@
+//
+//  PrincessController.swift
+//  PrincessAR
+//
+//  公主实体：装载 / 卸载 / 待机 / 行走 / 舞蹈 / 旋转 / 缩放。
+//  只操作自身 transform 与 AnimationManager，不做状态决策（那是 SceneStateMachine 的事）。
+//
+
+import Foundation
+import RealityKit
+import simd
+
+@MainActor
+public final class PrincessController {
+
+    public enum ModelError: Error, Equatable, CustomStringConvertible {
+        case modelMissing(String)
+        case notLoaded
+        case animationFailed(String)
+
+        public var description: String {
+            switch self {
+            case let .modelMissing(name): return "model not found in bundle: \(name)"
+            case .notLoaded: return "princess model is not loaded"
+            case let .animationFailed(name): return "animation failed: \(name)"
+            }
+        }
+    }
+
+    public private(set) var entity: Entity?
+    public private(set) var modelName: String
+    public private(set) var baseScale: SIMD3<Float> = .one
+
+    private let animationManager: AnimationManager
+    private let animator: RealityKitPrincessAnimator
+
+    /// 旋转/缩放的上限，避免用户把公主转丢或缩没。
+    public let minimumScaleFactor: Float = 0.5
+    public let maximumScaleFactor: Float = 2.0
+
+    public init(modelName: String,
+                animationManager: AnimationManager,
+                animator: RealityKitPrincessAnimator = RealityKitPrincessAnimator(),
+                initialEntity: Entity? = nil) {
+        self.modelName = modelName
+        self.animationManager = animationManager
+        self.animator = animator
+        if let initialEntity {
+            self.entity = initialEntity
+            self.baseScale = initialEntity.transform.scale
+            animator.entity = initialEntity
+        }
+    }
+
+    // MARK: - 装载
+
+    public func loadModel(bundle: Bundle = .main) async throws -> Entity {
+        do {
+            let loaded = try await Entity(named: modelName, in: bundle)
+            loaded.name = "princess"
+            entity = loaded
+            animator.entity = loaded
+            baseScale = loaded.transform.scale
+            return loaded
+        } catch {
+            throw ModelError.modelMissing(modelName)
+        }
+    }
+
+    public func unloadModel() {
+        animationManager.stopAnimation()
+        entity?.removeFromParent()
+        entity = nil
+        animator.entity = nil
+    }
+
+    // MARK: - 动作
+
+    @discardableResult
+    public func playIdle() throws -> AnimationClip {
+        guard entity != nil else { throw ModelError.notLoaded }
+        return try animationManager.playAnimation("idle", force: true)
+    }
+
+    @discardableResult
+    public func playWalk() throws -> AnimationClip {
+        guard entity != nil else { throw ModelError.notLoaded }
+        return try animationManager.playAnimation("walk", force: true)
+    }
+
+    @discardableResult
+    public func playDance(_ name: String) throws -> AnimationClip {
+        guard entity != nil else { throw ModelError.notLoaded }
+        do {
+            return try animationManager.transitionAnimation(to: name)
+        } catch {
+            throw ModelError.animationFailed(name)
+        }
+    }
+
+    public func stopDance() {
+        animationManager.stopAnimation()
+    }
+
+    // MARK: - 变换
+
+    /// 绕自身 Y 轴旋转。传入增量弧度，内部累加，避免与手势冲突。
+    public func rotate(by radians: Float) {
+        guard let entity else { return }
+        let delta = simd_quatf(angle: radians, axis: [0, 1, 0])
+        entity.transform.rotation = simd_normalize(delta * entity.transform.rotation)
+    }
+
+    /// 等比缩放（相对初始比例夹紧）。
+    public func scale(to factor: Float) {
+        guard let entity else { return }
+        let clamped = min(max(factor, minimumScaleFactor), maximumScaleFactor)
+        entity.transform.scale = baseScale * clamped
+    }
+
+    /// 恢复初始朝向与尺寸（重置按钮）。
+    public func resetTransform() {
+        guard let entity else { return }
+        var transform = entity.transform
+        transform.rotation = simd_quatf(angle: 0, axis: [0, 1, 0])
+        transform.scale = baseScale
+        entity.transform = transform
+    }
+
+    public var currentScaleFactor: Float {
+        guard let entity, baseScale.x != 0 else { return 1 }
+        return entity.transform.scale.x / baseScale.x
+    }
+}
