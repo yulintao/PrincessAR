@@ -69,12 +69,14 @@ final class AudioManagerTests: XCTestCase {
         let backend = StubBackend()
         let manager = AudioManager(bundle: .main) { backend }
         try manager.playMusic(url: try temporaryAudioFile())
+        // playMusic 会先 stop() 掉上一首（同一个 backend 实例可能正在播别的曲子）。
+        XCTAssertEqual(backend.stopCount, 1, "playMusic 应先停掉上一次播放")
         manager.pauseMusic()
         XCTAssertEqual(backend.pauseCount, 1)
         try manager.resumeMusic()
         XCTAssertEqual(backend.playCount, 2)
         manager.stopMusic()
-        XCTAssertEqual(backend.stopCount, 1)
+        XCTAssertEqual(backend.stopCount, 2)
         XCTAssertNil(manager.currentTrack)
         XCTAssertFalse(manager.isPlaying)
     }

@@ -22,8 +22,6 @@ final class PrincessAssetTests: XCTestCase {
 
     /// 包内资源名必须与 `PrincessARViewModel` 里的 modelName 一致。
     private let modelName = "PrincessAnastasia"
-    /// 烘焙进模型的舞蹈动作名（USD stage 内的 SkelAnimation 名字包含它）。
-    private let danceMotionName = "Helltaker_like_dance_1min_1"
 
     /// iOS 17 可用的同步装载；装载失败时让测试 skip 并写清原因，
     /// 而不是抛一个看不出是"缺资源"还是"资源坏了"的错误。
@@ -35,13 +33,18 @@ final class PrincessAssetTests: XCTestCase {
         }
     }
 
+    /// RealityKit 从 USDZ 里读出来的动画名通常是框架给的通用名
+    /// （实测：`global scene animation` / `default subtree animation`），
+    /// 不是 Blender 里的 clip 名。所以这里不按名字断言，改按**时长**断言：
+    /// 烘焙进去的这支舞蹈是 60.0 s，能读到 ≈60 s 的动画就是烘焙真的在。
     func testBundledPrincessModelLoads() throws {
         let entity = try loadPrincess()
-        XCTAssertFalse(entity.availableAnimations.isEmpty,
+        let animations = entity.availableAnimations
+        XCTAssertFalse(animations.isEmpty,
                        "模型里没有任何动画，说明烘焙结果没有写进 USDZ")
-        let names = entity.availableAnimations.compactMap(\.name)
-        XCTAssertTrue(names.contains { $0.contains(danceMotionName) },
-                      "找不到烘焙的舞蹈动画，实际可用：\(names)")
+        let durations = animations.map(\.duration)
+        XCTAssertTrue(durations.contains { abs($0 - 60.0) < 1.5 },
+                      "没有 ≈60 s 的动画，实际时长：\(durations)")
     }
 
     /// 0.06 的 PMX→米制缩放是否真的落在真人比例上（模型原始单位是 1/8 m）。

@@ -12,8 +12,11 @@ final class DanceCatalogTests: XCTestCase {
 
     func testBundledCatalogIsValid() throws {
         let catalog = try DanceCatalog.bundled()
-        XCTAssertEqual(catalog.dances.count, 2)
+        // 清单只列真正烘焙进 USDZ 的动作：目前只有 Helltaker 那一条。
+        // 多加一条没有资源的舞蹈，等于给用户一个点了没反应的按钮。
+        XCTAssertEqual(catalog.dances.count, 1)
         XCTAssertEqual(catalog.dances.first?.id, "helltaker_like_1")
+        XCTAssertEqual(catalog.dances.first?.motionName, "Helltaker_like_dance_1min_1")
         XCTAssertNotNil(catalog.dance(id: "helltaker_like_1"))
         XCTAssertNil(catalog.dance(id: "missing"))
     }
