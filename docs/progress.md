@@ -418,3 +418,50 @@ CI 的 `ios-build` 现在会额外产出一个**模拟器 .app 包**（artifact 
 2. **不是签名的 .ipa**：模拟器 .app 可以在 Mac 的 Simulator 里直接跑；装到真 iPhone 需要开发者签名（免费 Apple ID 也行，但必须在有 Xcode 的机器上做）。
 3. 真机 AR 仍未验收：平面检测、比例、定位漂移、入场观感都只有模拟器证据。
 4. 马车是积木画质，不是"美术级马车"。
+
+---
+
+## 轮次 9（2026-12-20）：把"马匹奔跑"补上
+
+上一轮 `docs/progress.md` 的第一条遗留就是"马匹没做"。这一轮把它做了，并且仍然守两条底线：**不烘焙动画**、**不引授权不明的素材**。
+
+### 模型：马是同一份 USDZ 里的九个新节点
+
+`tools/usd_export/make_carriage.py` 新增 `_build_horse()`，把一匹 1.34 m 肩高、1.10 m 体长的积木马挂在马车前方（车辕本来就在那儿）：
+
+- 四条腿各自是一个 **pivot 空物体**（`Horse_Leg_FL / FR / RL / RR`），腿的上下段和马蹄都 parent 在 pivot 下，所以绕 pivot 的本地 X 轴转一下就是"整条腿摆一次"；
+- 脖子 `Horse_Neck`、头 `Horse_Head`、尾巴 `Horse_Tail` 也是独立 pivot，做次级运动；
+- 鬃毛挂在脖子 pivot 上，所以脖子一低鬃毛跟着走；
+- 两根基`Tug_L/R` 把车辕尖和马胸连起来，不至于"辕杆浮在空里"。
+
+材质分两套：马车深紫红漆 + 马身米白 + 鬃毛/尾巴深灰（都是纯色 `UsdPreviewSurface`，没有贴图）。整份 `Carriage.usdz` 从 34 KB 长到 **74,868 B、3,868 三角**。
+
+### 顺便抓到一个真 bug：`matrix_parent_inverse` 把子物体钉在原地
+
+第一版马"浮在空中、腿掉在车轮下面"。原因是给子物体设了 `matrix_parent_inverse = parent.matrix_world.inverted()`，而那一刻 parent 的世界矩阵还没被 depsgraph 求值（还是单位阵），于是 inverse 等于单位阵——子物体的**本地坐标被当成世界坐标**直接用，腿就跑到原点附近去了。
+
+修法：把 `matrix_parent_inverse` 显式设成单位阵，让子物体的 `location` 就是 pivot 局部坐标（这正是我们要的语义）。顺带把车门 panel 也改成显式单位阵，不再依赖"恰好也算出单位阵"的巧合。这个 bug 只有渲染出来才看得见——坐标全对、编译全过、测试全绿，但画面是错的。
+
+### 步态：`HorseGait` 纯函数
+
+`ios/PrincessAR/Features/Carriage/HorseGait.swift`：
+
+- `phase(distance:)` = 行程 ÷ 步幅 × 2π——**腿摆到哪只取决于走了多远**，不取决于动画时长，所以轮子和马腿永远不会打架；
+- `amplitude(speed:)` = 速度 ÷ 额定速度（上限 1）× 最大摆角——停稳时速度为 0，腿**自动回零变成站姿**，不需要另写一段"停车动画"，也不会原地踏步；
+- 小跑用**对角步**：左前与右后同相、右前与左后同相、前后反相；
+- 脖子、尾巴按幅值做次级运动。
+
+`CarriagePose` 因此多了一个 `distance`（累计行程，米）；`CarriageController.apply(_:horse:origin:)` 每帧整份写入四条腿、脖子、尾巴的变换。`PrincessARViewModel.tickEntrance` 里按 `(本帧行程 − 上帧行程) ÷ 帧间隔` 算出速度传进去。
+
+### 验证
+
+- 本地 pytest：45 passed。
+- CI run 50630783194：`Executed 91 tests, with 1 test skipped and 0 failures`，**BUILD SUCCEEDED + TEST SUCCEEDED**；模拟器包 artifact 13.9 MB。
+- 新增 6 条测试：`HorseGaitTests` 5 条（静止不动、幅值随速度、对角步相位、步幅闭合周期、相位只跟距离绑）+ `CarriageControllerTests` 1 条（写姿态后马腿/尾巴真的转了，回静止姿势归零）。
+- 渲染核对：`assets/intermediate/previews/horse_v4.png`（侧视，马头朝前、四腿落地）；中途三版废稿（`horse_v2*`、`horse_v3`）保留在 previews 里，因为它们是"腿掉在车轮下""脖子过长"的证据。
+
+### 仍然不算"完整"
+
+1. 马是**积木画质**：三节腿、没有关节、没有蹄子着地滚动，细看仍是方块；比"没有马"强，离"美术级"还远。
+2. 只有小跑一种步态，没有慢走/受惊抬头；马车停稳后马是静态站立，没有"喷气/甩头"这类小动作。
+3. 真机 AR 仍未验收（见轮次 8 的口径）。

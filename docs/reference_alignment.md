@@ -43,7 +43,7 @@
 | 4.3 单指水平拖动旋转、双指缩放、单指放置、重置，手势不冲突 | 🟡 | `ARGestureController` + `GestureArbiterTests`（仲裁优先级、冲突拒绝）已覆盖逻辑；触摸手感与稳定性必须真机验收 |
 | 4.4 舞蹈列表/播放/暂停/恢复/停止/结束回 Idle/多舞蹈扩展 | 🟡 | `DanceCatalog`（id 唯一、资源名非空校验）+ `AnimationManager`（注入 `playHook`/`stopHook`，全部可单测）；暂停/恢复依赖 RealityKit 控制器，未真机验证 |
 | 4.4 舞蹈音乐同步 | 🟡 | 音乐已就位：`tools/audio/make_ambient_music.py` 程序合成 60 s / 22.05 kHz / 单声道 WAV（《冰公主主题》，2.6 MB，峰值 0.757 未削顶），`DanceCatalog.musicName` 指向它，`AudioManager.playMusic` 支持 wav。CI 里 AVFoundation 能打开且格式合法、play 路径通。**与舞蹈的逐帧对齐（偏移 <100 ms）只有真机能验收** |
-| 4.5 马车入场（马匹奔跑、车轮、由远及近、减速、停车、开门、下车、到位） | 🟡 | 流程 + 画面都有了：`CarriageEntranceStateMachine`（6 阶段、掉帧补阶段、abort/reset）+ `CarriageMotion`（缓出驶入、车轮转角与行程一致、车门只在停车后开、下车位移归零）+ `CarriageController`（写 RealityKit 变换、11 节点契约校验）+ 积木马车 USDZ（34 KB）。**马匹没做**（只有辕杆），马车是积木画质；真机观感未验收 |
+| 4.5 马车入场（马匹奔跑、车轮、由远及近、减速、停车、开门、下车、到位） | 🟡 | 流程 + 画面都有了：`CarriageEntranceStateMachine`（6 阶段、掉帧补阶段、abort/reset）+ `CarriageMotion`（缓出驶入、车轮转角与行程一致、车门只在停车后开、下车位移归零）+ `CarriageController`（写 RealityKit 变换、11 节点契约校验）+ 积木马车与积木马同一份 USDZ（74,868 B / 3,868 三角，马腿是 4 个 pivot）。马匹步态 `HorseGait` 改为按行程+速度算对角小跑，停稳自动站住。**仍是积木画质**：三节腿、无关节、无慢走/受惊步态；真机观感未验收 |
 | 4.6 UI 不遮挡主体，含放置提示、跳舞、舞蹈选择、音乐控制、重置、加载、错误 | 🟡 | 状态横幅、重置/音乐/舞蹈/马车按钮、舞蹈选择面板、音量滑杆（音乐开启时才出现）、加载遮罩、错误弹窗都已在。缺的是**淡入淡出**与真机上的遮挡实测（HUD 是否压到公主） |
 
 ## 4. 资源自动化（§5）

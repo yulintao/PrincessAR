@@ -7,7 +7,7 @@
 | 解析单元 | pytest | `tests/python/` | ✅ |
 | 授权/清单门禁 | pytest + `validate_assets.py` | `tests/python/test_license_registry.py` | ✅ |
 | 流水线集成 | `scripts/convert_assets.py`（真实 Blender 无头） | 报告 `assets/intermediate/reports/` | ✅ |
-| iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ✅ GitHub Actions macos runner（85 条，1 条真机用例 skip） |
+| iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ✅ GitHub Actions macos runner（91 条，1 条真机用例 skip） |
 | 真机验收 | 手工清单 + 日志 | `docs/testing.md` 第 5 节 | ❌ 需 iPhone |
 
 ## 2. Python 测试（当前 45 项全绿）
@@ -80,8 +80,9 @@ e:\ProgramData\miniconda3\python.exe scripts\convert_assets.py `
 | `Tests/PrincessControllerTests.swift` | 未装载时播动作报错、缩放夹紧 0.5–2.0、绕 Y 轴旋转累加、reset、舞蹈过渡、卸载清状态 | 7 |
 | `Tests/ARSessionTests.swift` | `ARAvailabilityEvaluator` 五态矩阵、不可用时 `startSession` 抛错、pause 幂等、错误广播、配置含 horizontal | 8（含 1 条真机 skip） |
 | `Tests/CarriageMotionTests.swift` | 马车运动学纯函数：行程比例单调且 approach 恰好吃 75%、缓出使末段推进变小（不硬刹）、到站位移归零且 `isParked`、车轮转角 = 行程/半径、车门只在 doorOpening 之后开且打断即关门、下车位移起于车门止于站位（结束归零） | 6 |
-| `Tests/CarriageControllerTests.swift` | 马车资源契约：11 个节点（Body/Roof/Wheel_FL..RR/Door/Shaft_*/Lantern_*）必须都在；拿公主模型冒充马车必须报 `nodesMissing` 而不是静默通过；apply 后车轮/车门真的被旋转、`.rest` 能回零；`setHidden` 与 `unload` 生效 | 4 |
+| `Tests/CarriageControllerTests.swift` | 马车资源契约：11 + 7 个节点（Body/Roof/Wheel_FL..RR/Door/Shaft_*/Lantern_* + Horse_Neck/Head/Leg_FL..RR/Tail）必须都在；拿公主模型冒充马车必须报 `nodesMissing` 而不是静默通过；apply 后车轮/车门真的被旋转、`.rest` 能回零；`setHidden` 与 `unload` 生效；给马写入 HorsePose 后马腿与尾巴真的转到对应角度、回静止姿势归零 | 5 |
 | `Tests/PrincessARViewModelTests.swift` | 入场进入条件（loading/detecting/ready 都不许叫马车，放置并待机后才可以）、入场进行中拒绝二次启动、音量被后端记住且夹到 0…1、8 个状态都有可读文案 | 4 |
+| `Tests/HorseGaitTests.swift` | 马匹步态纯函数：速度为 0 时四条腿回零（不许原地踏步）、摆幅随速度线性增长并在额定速度封顶、小跑为对角步（左前≈右后、右前≈左后、前后反相）、走满一个步幅相位闭合、同一距离下快慢速相位比例一致 | 5 |
 | `Tests/PrincessAnimatorTests.swift` | 独立动作 USDZ 的 `file:` 令牌：`file:xxx` 解析成资源名、`file:`/空串/裸名各自返回 nil、`preloadExternalClips` 能把 idle+walk 都解析出动画、把动作资源 `playAnimation` 到**模型实体**上请求被接受、空令牌等价回静止姿态（不用动画名断言，理由同下） | 4 |
 | `Tests/PrincessAssetTests.swift` | 真装载包内 `PrincessAnastasia.usdz`：①有动画（**不按名字断言**——RealityKit 实测只给 `global scene animation` / `default subtree animation` 这类通用名，且 iOS 17 SDK 的 `AnimationResource` 没有 `duration` 可读），改为 `playAnimation` 建出 controller 且 `availableAnimations` 非空 ②包围盒高度 1.3–2.0 m（0.06 缩放是否真的变成米制真人比例）③包内动作文件 `PrincessAnastasiaIdle/Walk.usdz` 的 `availableAnimations` 非空（**这条是回归门禁**：动作文件一旦丢掉“被骨架形变的占位蒙皮网格”，RealityKit 就静默读不到动画，见 §8 的实测表）。模拟器可跑，但**不能当作真机验收** | 4 |
 | `Tests/CarriageEntranceTests.swift` | P3 入场状态机：顺序走完 6 阶段、掉帧大 delta 不吞阶段、阶段时长与时间轴一致、重复 start 拒绝、演出中 abort、abort 幂等、reset 仅终态可用、禁止跳到 arrived、history 时间戳、与 `SceneStateMachine` 的 `.entering → .idle` 联动契约 | 11 |
@@ -101,7 +102,7 @@ Windows 没有 Xcode，所以 iOS 侧的编译与 XCTest 全部在 GitHub Action
 - 日志以 artifact `princessar-xcode-logs`（`xcodebuild-build.log`、`xcodebuild-test.log`）上传；本地取日志：`gh run download <run-id> -n princessar-xcode-logs -D ci-logs`（`ci-logs/` 已 gitignore，取之前先删旧目录）。
 - `.github/workflows/validate.yml`：Linux + Python 3.12，跑 `validate_assets.py` 与 `pytest tests/python`。
 
-**最新一轮结果（run 50623566413）**：`BUILD SUCCEEDED` + `TEST SUCCEEDED`，`Executed 85 tests, with 1 test skipped and 0 failures`。被 skip 的是 `ARSessionControllerTests.testPauseBroadcastsEventWhenRunning`（原因写明：requires real device with AR capabilities）。
+**最新一轮结果（run 50623566413）**：`BUILD SUCCEEDED` + `TEST SUCCEEDED`，`Executed 91 tests, with 1 test skipped and 0 failures`。被 skip 的是 `ARSessionControllerTests.testPauseBroadcastsEventWhenRunning`（原因写明：requires real device with AR capabilities）。
 
 **CI 的覆盖边界（必须如实写）**：
 
