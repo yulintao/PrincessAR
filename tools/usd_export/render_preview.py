@@ -1,0 +1,80 @@
+"""Render a front view of an imported (textured) asset so humans can sanity-check it.
+
+Usage:
+    blender --background --factory-startup --python tools/usd_export/render_preview.py -- \
+        --blend x.blend --out-png preview.png --size 768
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import sys
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(PROJECT_ROOT, "tools"))
+
+from common.reports import Report, parse_cli  # noqa: E402
+
+
+def parse_args():
+    parser, script_args = parse_cli()
+    parser.add_argument("--blend", required=True)
+    parser.add_argument("--out-png", required=True)
+    parser.add_argument("--size", type=int, default=768)
+    parser.add_argument("--report", default=None)
+    return parser, parser.parse_args(script_args)
+
+
+def run(args):
+    import bpy
+    from mathutils import Vector
+
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(args.blend))
+    scene = bpy.context.scene
+
+    corners = []
+    for obj in [o for o in bpy.data.objects if o.type == "MESH"]:
+        for corner in obj.bound_box:
+            corners.append(obj.matrix_world @ Vector(corner))
+    low = Vector((min(c[i] for c in corners) for i in range(3)))
+    high = Vector((max(c[i] for c in corners) for i in range(3)))
+    center = (low + high) / 2
+    radius = max((high - low).length / 2, 0.1)
+
+    camera_data = bpy.data.cameras.new("PreviewCam")
+    camera = bpy.data.objects.new("PreviewCam", camera_data)
+    scene.collection.objects.link(camera)
+    camera.location = center + Vector((0, -radius * 2.6, radius * 0.35))  # 模型朝 -Y
+    direction = center - camera.location
+    camera.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+    scene.camera = camera
+
+    for name in ("EEVEE", "BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH"):
+        if name in {item.identifier for item in
+                    bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items}:
+            scene.render.engine = name
+            break
+    scene.render.resolution_x = scene.render.resolution_y = args.size
+    scene.render.filepath = os.path.abspath(args.out_png)
+    scene.render.image_settings.file_format = "PNG"
+    scene.world = bpy.data.worlds.new("PreviewWorld")
+    scene.world.use_nodes = True
+    scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.18, 0.19, 0.22, 1)
+
+    key = bpy.data.objects.new("Key", bpy.data.lights.new("Key", type="AREA"))
+    key.data.energy = 400
+    key.location = center + Vector((radius * 1.6, -radius * 2.0, radius * 1.8))
+    scene.collection.objects.link(key)
+    fill = bpy.data.objects.new("Fill", bpy.data.lights.new("Fill", type="AREA"))
+    fill.data.energy = 180
+    fill.location = center + Vector((-radius * 1.8, -radius * 1.2, radius * 0.9))
+    scene.collection.objects.link(fill)
+
+    bpy.ops.render.render(write_still=True)
+    print(f"[render_preview] wrote {args.out_png}")
+
+
+if __name__ == "__main__":
+    parser, args = parse_args()
+    run(args)

@@ -15,6 +15,10 @@ assets/intermediate/
 # them locally. (Track small, redistributable samples explicitly if needed.)
 assets/source/**/*.zip
 assets/source/**/*.mp4
+# Reference meshes the owner uploaded for evaluation: 57 MB + 41 MB of
+# third-party geometry with unknown licence, kept local only
+# (assets/licenses/_pending_user_supplied_purple_lady.json).
+assets/source/reference/
 
 # Converted artifacts are build outputs, not sources.
 assets/export/**/*.usdc

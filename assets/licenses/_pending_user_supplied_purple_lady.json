@@ -1,0 +1,40 @@
+{
+  "id": "user_supplied_purple_lady_reference",
+  "name": "Purple-Haired Anime Lady (reference mesh, glb + usdz)",
+  "type": "character_reference",
+  "format": "GLB + USDZ",
+  "source_url": "uploaded by the project owner in chat (aka.doubaocdn.com/s/oMULpL84Cy for the .glb, aka.doubaocdn.com/s/VUmeQ1UeDw for the .usdz)",
+  "source_platform": "user upload (the USDZ carries a Sketchfab export hierarchy, the GLB was transcoded by glTF-Transform)",
+  "author": "unknown",
+  "author_url": "",
+  "license": "unknown",
+  "license_url": "",
+  "license_evidence": "none: the uploads contain no readme, no author name, no licence text and no Sketchfab model page URL; provenance therefore cannot be verified",
+  "attribution_required": null,
+  "commercial_use": false,
+  "modification_allowed": false,
+  "redistribution_allowed": false,
+  "download_status": "provided_by_user",
+  "download_method": "uploaded directly by the user in chat (no scraping, no access-control bypass)",
+  "download_date": "2026-12-20",
+  "release_blocking": true,
+  "local_only": true,
+  "local_only_reason": "57 MB + 41 MB of unlicensed third-party geometry; kept out of git and out of the app bundle",
+  "files": [
+    "assets/source/reference/waifu122.glb",
+    "assets/source/reference/purple_lady.usdz"
+  ],
+  "sha256": {
+    "waifu122.glb": "FB9AAB471286A2E16F46C01239F84F18B4DF35AFF01A1D04C60C3AEE0353C1F3",
+    "purple_lady.usdz": "2A66903B47C55DF2BB66E4791252E7B1743A194549265550D8F8A6E663BC9BEE"
+  },
+  "bytes": {
+    "waifu122.glb": 58731336,
+    "purple_lady.usdz": 41151752
+  },
+  "notes": [
+    "Both files describe the same character: 1,805,492 triangles, 2048x2048 base-colour map, one material, no skeleton and no animation.",
+    "Used only as a reference for tooling (glb/usdz import, texture handling) and for performance comparison; must NOT ship in a released build until the owner confirms author and licence.",
+    "See docs/reference_assets_review.md for the measured numbers and what was and was not borrowed."
+  ]
+}
