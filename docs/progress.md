@@ -555,3 +555,131 @@ CI 的 `ios-build` 现在会额外产出一个**模拟器 .app 包**（artifact 
 1. 马仍是"三段腿 + 方块身"，没有关节、没有蹄子落地滚动；马头是方块加 muzzle，远看像驴。
 2. 车厢没有窗、没有软座内饰、没有车灯的体积光。
 3. 真机 AR 仍未验收（模拟器包不是 `.ipa`）。
+
+---
+
+## 轮次 12：马腿关节化（四个膝 pivot）+ 走 / 跑两档步态
+
+### 问题：三段腿是"直棍"，快跑时蹄子穿过地面
+
+轮次 9 的马腿是一条从髋 pivot 直到底蹄的刚性杆件：腿一摆，整条腿像钟摆，蹄子沿弧线
+扫过地面，速度快时半只蹄子是插进地里的。真马小跑时小腿会折起来，蹄子离地、再落地。
+
+### 做法：一条腿两个关节
+
+`make_carriage.py` 的 `_build_horse` 里，每条腿从"一个 pivot + 三段 mesh"改成：
+
+- `Horse_Leg_FL/FR/RL/RR`：肩/髋 pivot（EMPTY），绕本地 X 摆整条腿（上段 0.42 m）；
+- `Horse_Knee_FL/FR/RL/RR`：膝 pivot（EMPTY，parent = 对应腿 pivot，`matrix_parent_inverse` 显式单位阵），
+  折下段 0.38 m + 蹄 0.07 m；本地 −Z 从膝往下一路排到地面（0.86 − 0.42 − 0.38 − 0.07 ≈ 0）。
+
+报告里新增两条硬检查：`horse_four_knees`（四个膝）与 `knees_are_pivots`（都必须是 EMPTY），
+和已有的 `horse_legs_are_pivots` 一起挡住"膝被建成 mesh"这类退化。
+
+### 步态：`HorseGait.swift` 从"一种步"扩展到"站 / 走 / 跑"
+
+- `HorseGaitKind`：`standing / walk / trot`，由速度切档（`speed <= 0` 站着，`< walkTrotSpeed` 四拍慢步，
+  否则对角小跑）；
+- `walk` 相位：左前 0° → 右后 90° → 右前 180° → 左后 270°（四拍，四条腿同一时刻四个不同角度）；
+- `trot` 相位：左前 + 右后同相、右前 + 左后同相（对角步，保持轮次 9 的结论）；
+- 膝角只在前摆的半圈折起（`max(0, sin(phase))` 取负），后蹬半圈强制伸直——否则蹄子一直悬空，
+  看起来像在滑行；
+- 慢步摆幅额外乘 `walkAmplitudeFactor = 0.62`，慢走本来不该跟小跑一样大。
+
+### 数字
+
+| 项 | 轮次 11 | 现在 |
+| --- | --- | --- |
+| Carriage.usdz | 91,897 B | 92,164 B（仅膝 pivot，无几何增加） |
+| 三角数 | 5,732 | 5,732 |
+| 契约节点 | 18 | **22**（+4 膝 pivot） |
+
+### 测试
+
+- `HorseGaitTests` 5 → 8：新增"速度切档"、"慢步四拍四条腿相位两两不同"、"只有前摆才折膝且角度在
+  `[−kneeAmplitude, 0]`"；
+- `CarriageControllerTests` +1：`testEveryHorseJointHasAnEntity`（8 个关节 pivot 缺一个就红）；
+- 一次真实的 CI 红：`testAmplitudeTracksSpeed` 假设 0.7 m/s 是"半幅"，但 0.7 < 0.85 已落到慢步段，
+  期望值要乘 0.62。改成按档位分别断言后转绿（run `50707307857`，107 条里当时 101 条）。
+
+### 验证
+
+- CI run `50707307857`：BUILD SUCCEEDED + TEST SUCCEEDED。
+- 渲染核对：`assets/intermediate/previews/horse_joints.png`（120°，四腿落地、膝在腿中段）。
+
+### 仍然不算"完整"
+
+1. 马身仍是方块拼的，没有肌肉起伏；头是方块 + muzzle，远看还是像驴。
+2. 马蹄没有"落地瞬间"的滚动（蹄子是固定角度）。
+---
+
+## 轮次 13：车窗（两侧四扇 + 车门一扇）+ 应用图标
+
+### 车窗：把"木箱"读成"能坐人的车厢"
+
+车身是实心 box，没法真的开洞，所以车窗做成贴在侧壁外面的薄板：
+
+- 深色玻璃 `CarriageGlass`（基色 0.13/0.17/0.24、roughness 0.12、metallic 0.20），两侧各两扇（Y ±0.38）；
+- 每扇窗上下左右各一根 `WindowFrame_*` 金边框（`CarriageGold`）；
+- 车门上另有一扇小窗 + 金框，**挂在 `Door` pivot 下**，开门时跟着转。
+
+材质分配全靠前缀，所以这次把 `WindowGlass_` 和 `WindowFrame_` 提前写进分支，`every_mesh_has_material`
+仍然全绿（99 个 mesh 全有材质）。
+
+### 图标
+
+- `ios/PrincessAR/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`（1024×1024，满幅无圆角，
+  系统自己裁圆角），`ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon`；
+- 图案：冰蓝渐变 + 银王冠 + 金色 AR 定位环，缩小到 60 px 仍能认出是"公主 + AR"。
+
+### 数字
+
+| 项 | 轮次 12 | 现在 |
+| --- | --- | --- |
+| Carriage.usdz | 92,164 B | **95,604 B** |
+| 三角数 | 5,732 | 5,996 |
+| mesh | 77 | 99 |
+| 材质 | 5 | 6（+ `CarriageGlass`） |
+
+### 验证
+
+- CI run `50707688582`：BUILD SUCCEEDED + TEST SUCCEEDED（图标目录被 asset catalog 编译通过）。
+- 渲染核对：`assets/intermediate/previews/windows_3q.png`（55°，两扇侧窗 + 门上小窗 + 金框）。
+---
+
+## 轮次 14：合影（AR 快照 → 相册）+ 首次启动引导
+
+### 合影
+
+- `Core/Media/PhotoLibrarySaver.swift`：`PhotoLibrarySaving` 协议 + 真实实现（`PHPhotoLibrary`，
+  只申请 `.addOnly`，不读用户相册），失败原因区分"权限被拒 / 写入失败"；
+- iOS 17 的 `ARView` **没有同步快照**，只有 `snapshot(saveToHDR:completion:)`。ViewModel 的
+  `snapshotProvider` 因此改成回调式：`((@escaping (UIImage?) -> Void) -> Void)?`，
+  由 `ARContainerView` 在挂载 ARView 时注入（连续踩了两次编译红才改成异步版本）；
+- `capturePhoto()`：没画面 → toast「画面还没准备好」；普通失败 → 「保存失败：…」；成功 → 「已保存到相册」，
+  2 秒后自动消失；`isSavingPhoto` 期间按钮禁用；
+- Info.plist 新增 `NSPhotoLibraryAddUsageDescription`（只写不读，文案里写清楚）。
+
+### 首次启动引导
+
+- `Features/Onboarding/OnboardingTips.swift`：三条步骤（点地面放置 / 拖动环绕+双指缩放 / 叫马车），
+  文案与**真的实现了的手势**一一对应；
+- 用 `UserDefaults` 的 `seenKey`（带版本号）记住，`reset` 可重看；
+- `UI/OnboardingOverlay.swift` 半透明遮罩 + 「开始」按钮，点掉后写入 seen。
+
+### 测试（+7 → 107 条）
+
+- `PhotoCaptureTests` 5 条：没画面不写相册只提示、成功时保存并 toast、快照返回 nil 时提示、
+  失败原因进 toast、新 toast 顶掉旧计时器；
+- `OnboardingTipsTests` 2 条：只在首次显示 / reset 后可重看、三条步骤与已实现手势对应。
+
+### 验证
+
+- CI run `50711031637`：**Executed 107 tests, with 1 test skipped and 0 failures**，BUILD SUCCEEDED + TEST SUCCEEDED；
+- 模拟器包 `PrincessAR-simulator.zip` = 15,997,286 B（比上一轮 +2.05 MB，主要是 1024 图标与新增资源）。
+
+### 仍然不算"完整"
+
+1. 合影的快照与写相册只在模拟器逻辑层验过，**真机没试过**（模拟器没有相机画面，也没有相册写入的真实验证）。
+2. 引导层是静态文案，没有"手指动画"演示。
+3. 真机 AR 仍未验收；交付物仍是模拟器 `.app`，不是签名 `.ipa`。

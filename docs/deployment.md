@@ -47,7 +47,7 @@ Copy-Item assets\export\princess.usdz ios\PrincessAR\Resources\ -Force
 - 判定：日志里的 `BUILD SUCCEEDED` / `TEST SUCCEEDED` 用 `grep -q` 检查，**不靠退出码猜**
 - 产物：
   - `princessar-xcode-logs`：`xcodebuild-build.log`、`xcodebuild-test.log`
-  - `princessar-simulator-app`：`PrincessAR-simulator.zip`（约 13.9 MB）
+  - `princessar-simulator-app`：`PrincessAR-simulator.zip`（约 16.0 MB，run 50711031637）
 - 签名：**当前没有任何签名 secret**，全程 `CODE_SIGNING_ALLOWED=NO`。所以 CI 只能产出"模拟器可装"的 `.app`，装不了真机——这是事实，不是待办。
 
 ## 4.1 拿到 CI 的模拟器包并运行
@@ -80,6 +80,7 @@ CI 的 `.app` 是模拟器架构（`arm64-apple-ios17.0-simulator`），**不能
 - 入场：马车从远处驶入、减速、停车、开门、公主下车、走到位；马腿是否跟车轮同节奏
 - HUD 遮挡：底部按钮组是否压到公主本体
 - 音频：淡入是否"渐起"而不是"啪"一下；拖动滑杆是否即时生效
+- 合影：首次点「合影」会弹相册写入权限；同意后相册里出现带 AR 内容的截图；拒绝后 HUD 显示「保存失败：…」而不是静默
 
 这些条目在真机上没测过之前，`docs/reference_alignment.md` 里对应的行只能写 🟡，不许写 ✅。
 
