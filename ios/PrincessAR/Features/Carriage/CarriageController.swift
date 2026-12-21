@@ -84,6 +84,8 @@ public final class CarriageController {
     /// Horse_Body 的静止本地位置：起伏是"静止位置 + 位移"，不能累加，
     /// 否则每帧都叠一点，马身会飞走。
     private var horseBodyBase: SIMD3<Float>?
+    /// 世界向上方向落在 `Horse_Body` 父节点本地空间后的向量（装载时算一次）。
+    private var horseBodyUpLocal = SIMD3<Float>(0, 1, 0)
     public let bundle: Bundle
     public let geometry: CarriageGeometry
 
@@ -107,7 +109,14 @@ public final class CarriageController {
             throw CarriageError.nodesMissing(names: missing.map(\.rawValue))
         }
         root = entity
-        horseBodyBase = entity.findEntity(named: CarriageNode.horseBody.rawValue)?.position
+        let body = entity.findEntity(named: CarriageNode.horseBody.rawValue)
+        horseBodyBase = body?.position
+        // "世界向上"在 `Horse_Body` 父节点本地空间里的方向。资源带着
+        // Blender Z-up → RealityKit Y-up 的轴转换（而且这层转换可能落在
+        // root 的子层），所以用 **convert(direction:from:)** 让 RealityKit
+        // 自己按真实层级换算，别手写四元数去猜哪个轴是上。
+        horseBodyUpLocal = body?.parent?.convert(direction: SIMD3<Float>(0, 1, 0), from: nil)
+            ?? SIMD3<Float>(0, 1, 0)
         return entity
     }
 
@@ -192,11 +201,10 @@ public final class CarriageController {
         // 尾巴、鞍毯全部跟着走；四条腿是 root 的孩子，仍踩在地上。
         if let body = root.findEntity(named: CarriageNode.horseBody.rawValue),
            let base = horseBodyBase {
-            // 注意：root 上带着 Blender Z-up → RealityKit Y-up 的 −90° 旋转，
-            // 所以子节点本地 +Y 并不是"世界向上"（本地 Y 会指向世界 −Z）。
-            // 把世界向上换算到父节点本地空间再乘幅度，才不会让马"往前滑"。
-            let localUp = root.orientation.inverse.act(SIMD3<Float>(0, 1, 0))
-            body.position = base + localUp * horse.bodyLift
+            // 位移方向用装载时算好的"世界向上 → 父节点本地"向量：
+            // 资源里 Blender Z-up → RealityKit Y-up 的轴转换可能落在 root 的子层，
+            // 手写"本地 +Y 就是向上"会让马沿水平方向漂（实测跑偏过）。
+            body.position = base + horseBodyUpLocal * horse.bodyLift
         }
         // 尾巴住在 Z 轴上：绕 Z 摆才能左右甩，而不是前后抬。
         if let tail = root.findEntity(named: CarriageNode.horseTail.rawValue) {

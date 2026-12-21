@@ -136,7 +136,8 @@ final class CarriageControllerTests: XCTestCase {
                                                 tail: 0, bodyLift: -0.02))
         XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y - 0.02, accuracy: 1e-4,
                        "马身必须在世界里竖直下沉 bodyLift")
-        XCTAssertEqual(body.position(relativeTo: nil).z, baseWorld.z, accuracy: 1e-4,
+        let drift = body.position(relativeTo: nil) - baseWorld
+        XCTAssertEqual(hypot(drift.x, drift.z), 0, accuracy: 1e-4,
                        "只能上下动，不能沿水平方向漂")
         XCTAssertEqual(leg.position(relativeTo: nil).y, legBaseWorld.y, accuracy: 1e-4,
                        "四条腿必须仍踩在地上")
