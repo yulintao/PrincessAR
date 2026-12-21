@@ -28,9 +28,9 @@ public struct CarriagePose: Equatable, Sendable {
     /// 是否已经停稳（车轮不再转）。
     public var isParked: Bool
     /// 车厢悬挂的竖直位移（米，负值=压下去）。跟着车轮转过的圈数走，停车时归零。
-    public var bodyLift: Float
+    public var bodyLift: Float = 0
     /// 车厢侧向摇摆（弧度，绕车身长轴）。四轮不平同高时的"晃一下"。
-    public var bodyRoll: Float
+    public var bodyRoll: Float = 0
 
     public static let rest = CarriagePose(offset: .zero, wheelSpin: 0, doorAngle: 0,
                                           distance: 0, isParked: true,
