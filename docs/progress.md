@@ -1214,4 +1214,47 @@ X 旋转后，尾梢最低点 z 从 0.5639 升到 0.5775，即**正角 = 抬高*
   交互仍只有"开门—下车"，没有上车、行驶中同乘。
 - 真机 AR 仍零验收。
 
+## 轮次 26：两只耳朵各自会抽
+
+马的耳朵原来是两枚锥体网格，直接挂在头上、带着外张角。这样"耳朵动"只能整体转网格，
+耳根会被拔离头顶。这轮把耳朵升级成 pivot。
+
+| 位置 | 改动 |
+| --- | --- |
+| `make_carriage.py` | `Horse_Ear_L/R` 从网格改为 EMPTY pivot（挂 `Horse_Head`，本地 `(±0.055, −0.030, 0.105)`，保留原外张角 `(−0.16, ±0.16, 0)`）；锥体改名 `Horse_EarMesh_L/R` 挂到 pivot 原点；新增 `horse_ears_are_pivots` 检查（22 → 23 条） |
+| `HorseGeometry` | 新增 `earFlickAmplitude = 0.22`、`earFlickPeriod = 1.9`、`earFlickWidth = 0.16`、`earFlickOffsetRight = 0.75` |
+| `HorsePose` | 新增 `earLeft`、`earRight`（默认 0） |
+| `HorseGait.earFlick(time:offset:)` | 窄脉冲：周期内只有前 0.16 s 有值，形状 `amp × sin(π·cycle/width)`；右耳相位偏移 0.75 s |
+| `HorseGait.pose` | 新增 `time` 参数；**站住时也返回耳朵值**（腿归零、耳朵照抽——马不是雕塑） |
+| `CarriageNode` | 新增 `.horseEarLeft/.horseEarRight`（契约节点 25 → 27） |
+| `CarriageController` | 装载时把两只耳朵的静止朝向存进 `earBaseOrientations`；`applyHorse` 写 `orientation = base × quat(Z, ear)`——叠加而不是覆盖，否则资源自带的外张角会被抹掉、耳朵立成一柱 |
+| `PrincessARViewModel` | 把 `entranceMachine.timeInEntrance` 传给 `HorseGait.pose` |
+
+### 验证
+
+- 本地 Blender：23 条检查全 true，5,496 三角 / 115 mesh；`Carriage.usdz` 92,631 B；
+  渲染 `round26_head.png`（yaw 40 / d 2.6）核对：两只耳朵仍在额顶、外张角没丢。
+- 远程 GitHub Actions：提交 `d693136` → run `50764010303` success，
+  `Executed 134 tests, with 1 test skipped and 0 failures`。
+- 中途一次红：`24bc2d4` 的 `testEarsStillFlickWhenTheHorseStandsStill` 选了 t = 1.2 s，
+  这个时刻**右耳**（1.2 + 0.75 = 1.95 → 周期内 0.05 s）正处在脉冲里，断言"右耳为 0"
+  就挂了。改成 t = 1.4 s（两只都过了脉宽）才绿——这也说明"耳朵独立抽"是真的在跑。
+
+### 新增的 3 条测试
+
+1. `testEarsFlickIndependentlyAndRarely`：脉宽中点等于满幅；同一时刻右耳为 0；
+   一个周期里"在动"的采样占比 < 15%；`t` 与 `t + period` 完全一致。
+2. `testEarsStillFlickWhenTheHorseStandsStill`：速度为 0 时腿/尾全归零，但耳朵仍有值；
+   t = 1.4 s 时两只都静默。
+3. `testEarsArePivotsUnderTheHeadAndKeepTheirSpread`（控制器）：两只耳朵挂在头上、
+   资源里自带外张角（虚部长度 > 0）；给 `earLeft = 0.2` 后左耳相对静止朝向差 0.2 rad、
+   右耳不动；`.rest` 回到外张角。
+
+### 仍然不算完整
+
+- 耳朵只有一根 pivot，不能"耳根 + 耳尖"两段折；也不会朝声源转（没有听觉逻辑）。
+- 抽动周期与相位是常数，不看速度、不看观众位置。
+- 真机 AR 仍零验收。
+
+
 
