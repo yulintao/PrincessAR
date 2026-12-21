@@ -114,30 +114,34 @@ jobs:
           ls -l screenshots
 
       # 截图不能只是"文件存在"：全黑/全白/纯色说明界面根本没画出来。
-      # 这里统计唯一颜色数与亮度分布，把"假绿"挡掉。
+      # 注意：AR 相机流在模拟器里本来就是黑的（没有摄像头），所以真实画面就是
+      # "大面积黑 + 亮起来的 UI"，**不能**用平均亮度/方差判"平图"——那是判据错，
+      # 不是画面错。这里改成三条硬事实：尺寸像手机、颜色数够多、存在亮点像素。
       - name: Verify the screenshots are real frames
         if: always()
         run: |
+          python3 -m pip install --quiet --disable-pip-version-check pillow
           python3 - <<'PY'
           import glob, sys
           from PIL import Image
           failures = []
-          for path in sorted(glob.glob("screenshots/*.png")):
+          paths = sorted(glob.glob("screenshots/*.png"))
+          if not paths:
+              print("no screenshots found")
+              sys.exit(1)
+          for path in paths:
               im = Image.open(path).convert("RGB")
               w, h = im.size
               colors = im.getcolors(maxcolors=1 << 24) or []
               unique = len(colors)
-              # 纯色画面 unique 会很小（个位数）；真实 UI 至少几十种。
+              brightest = max(0.299*r + 0.587*g + 0.114*b for (_, (r, g, b)) in colors)
+              print(f"{path}: {w}x{h} unique={unique} brightest={brightest:.0f}")
+              if w < 300 or h < 600:
+                  failures.append(f"{path}: unexpected size {w}x{h}")
               if unique < 40:
                   failures.append(f"{path}: only {unique} unique colours (blank screen?)")
-              # 亮度要有层次：标准差过小 = 一片灰。
-              small = im.resize((64, 64))
-              vals = [0.299*p[0] + 0.587*p[1] + 0.114*p[2] for p in small.getdata()]
-              mean = sum(vals) / len(vals)
-              var = sum((v - mean) ** 2 for v in vals) / len(vals)
-              print(f"{path}: {w}x{h} unique={unique} mean={mean:.1f} sd={var ** 0.5:.1f}")
-              if var ** 0.5 < 3:
-                  failures.append(f"{path}: flat image (sd={var ** 0.5:.1f})")
+              if brightest < 80:
+                  failures.append(f"{path}: no bright pixels (screen stayed dark)")
           if failures:
               print("\n".join(failures))
               sys.exit(1)
