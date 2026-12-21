@@ -101,6 +101,63 @@ def _empty(name, location, collection, size=0.2):
     return pivot
 
 
+def _loft_tube(name, rings, collection, segments=10, parent=None, smooth=True):
+    """Loft a tube through elliptical rings: the honest way to get a horse barrel.
+
+    `rings` is a list of `(center, half_width_x, half_height_z)`; the tube is swept
+    along the ring order (so the spine can curve up into the neck). This gives a
+    rounded body from ~160 triangles instead of stacking bevelled boxes, which is
+    what made the first horse read as a llama.
+    """
+    import bpy
+    import bmesh
+    from mathutils import Matrix
+
+    verts = []
+    for (center, w, h) in rings:
+        cx, cy, cz = center
+        for k in range(segments):
+            angle = 2 * math.pi * k / segments
+            verts.append((cx + w * math.cos(angle), cy, cz + h * math.sin(angle)))
+
+    faces = []
+    for r in range(len(rings) - 1):
+        for k in range(segments):
+            k2 = (k + 1) % segments
+            a = r * segments + k
+            b = r * segments + k2
+            c = (r + 1) * segments + k2
+            d = (r + 1) * segments + k
+            faces.append((a, b, c, d))
+    # 两端封口（ngon 在导出时会被三角化）
+    faces.append(tuple(range(segments - 1, -1, -1)))
+    last = (len(rings) - 1) * segments
+    faces.append(tuple(last + k for k in range(segments)))
+
+    mesh = bpy.data.meshes.new(f"{name}_Mesh")
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+
+    # 绕向外侧：从 pydata 建出来的法线方向不可靠，统一重算。
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+
+    if smooth:
+        for poly in mesh.polygons:
+            poly.use_smooth = True
+
+    obj = bpy.data.objects.new(name, mesh)
+    collection.objects.link(obj)
+    if parent is not None:
+        obj.parent = parent
+        obj.matrix_parent_inverse = Matrix.Identity(4)
+        obj.location = (0, 0, 0)
+    return obj
+
+
 def _child_box(name, parent, local_location, size, collection, bevel=0.02, rotation_x=0.0):
     """A box parented to a pivot, so one rotation on the pivot moves the whole limb.
 
@@ -142,31 +199,47 @@ def _build_horse(root, nodes):
     """
     from mathutils import Matrix
 
-    nodes["Horse_Body"] = _box("Horse_Body", (0, HORSE_Y, HORSE_BODY_Z),
-                               (HORSE_BODY_W, HORSE_BODY_L, HORSE_BODY_H), root, bevel=0.06)
-    # Chest / rump blocks round the barrel off without a subdivision modifier.
-    _box("Horse_Chest", (0, HORSE_Y + HORSE_BODY_L / 2 - 0.08, HORSE_BODY_Z + 0.02),
-         (HORSE_BODY_W * 0.92, 0.34, HORSE_BODY_H * 1.06), root, bevel=0.07)
-    _box("Horse_Rump", (0, HORSE_Y - HORSE_BODY_L / 2 + 0.10, HORSE_BODY_Z + 0.01),
-         (HORSE_BODY_W * 0.94, 0.30, HORSE_BODY_H * 1.02), root, bevel=0.07)
+    # `Horse_Body` 是契约节点（EMPTY），真正的躯体是它下面的放样网格。
+    nodes["Horse_Body"] = _empty("Horse_Body", (0, HORSE_Y, HORSE_BODY_Z), root)
+    # 躯体沿脊柱放样一根椭圆管（尾 → 尻 → 腹 → 胸 → 肩），所以侧面是连续曲线，
+    # 而不是三段 bevel 方块拼出来的"箱子马"。网格直接放在世界坐标（不挂到
+    # 有位移的父节点上），否则顶点会被父节点的位置再平移一次。
+    _loft_tube("Horse_BodyMesh",
+               [((0, HORSE_Y - 0.52, 1.02), 0.10, 0.12),
+                ((0, HORSE_Y - 0.40, 1.01), 0.19, 0.22),
+                ((0, HORSE_Y - 0.12, 0.99), 0.21, 0.24),
+                ((0, HORSE_Y + 0.18, 0.98), 0.20, 0.23),
+                ((0, HORSE_Y + 0.42, 1.02), 0.17, 0.21),
+                ((0, HORSE_Y + 0.52, 1.06), 0.13, 0.16)],
+               root, segments=12)
 
-    # Neck: pivot at the withers, box leans forward; head hangs off its tip.
-    neck_pivot = _empty("Horse_Neck", (0, HORSE_Y + 0.48, 1.16), root)
-    _child_box("Horse_NeckMesh", neck_pivot, (0, 0.09, 0.19), (0.19, 0.19, 0.46), root,
-               bevel=0.05, rotation_x=-0.50)
-    # Mane runs along the neck's top edge, so it inherits every neck rotation.
-    _child_box("Horse_Mane", neck_pivot, (0, 0.03, 0.22), (0.06, 0.09, 0.42), root,
-               bevel=0.02, rotation_x=-0.50)
+    # Neck + head：脖子也走放样（3D 脊线拱起、变细），整根挂在 `Horse_Neck` pivot 下，
+    # 所以脖子绕 X 一转，头会跟着走（不是"脖子转、头留在原地"）。
+    # 环坐标是 pivot 的本地坐标：先向上、再向前，就是一条马脖子的弧。
+    neck_pivot = _empty("Horse_Neck", (0, HORSE_Y + 0.46, 1.02), root)
+    _loft_tube("Horse_NeckMesh",
+               [((0, -0.02, 0.00), 0.15, 0.17),
+                ((0, 0.02, 0.14), 0.14, 0.15),
+                ((0, 0.05, 0.27), 0.13, 0.14),
+                ((0, 0.10, 0.38), 0.12, 0.13),
+                ((0, 0.20, 0.44), 0.11, 0.11),
+                ((0, 0.28, 0.45), 0.10, 0.10)],
+               root, segments=10, parent=neck_pivot, smooth=True)
 
-    head_pivot = _empty("Horse_Head", (0.0, 0.24, 0.40), root)
+    # 头：方块头 + muzzle + 立耳。头部单独是一个子 mesh，低下去时读成"点头"。
+    head_pivot = _empty("Horse_Head", (0.0, 0.30, 0.45), root)
     head_pivot.parent = neck_pivot
     head_pivot.matrix_parent_inverse = Matrix.Identity(4)
-    _child_box("Horse_HeadMesh", head_pivot, (0, 0.12, 0), (0.21, 0.48, 0.20), root,
-               bevel=0.06, rotation_x=0.10)
-    _child_box("Horse_Muzzle", head_pivot, (0, 0.30, -0.05), (0.15, 0.14, 0.13), root,
-               bevel=0.04, rotation_x=0.10)
+    _child_box("Horse_HeadMesh", head_pivot, (0, 0.10, -0.01), (0.21, 0.40, 0.24), root,
+               bevel=0.06, rotation_x=0.14)
+    _child_box("Horse_Muzzle", head_pivot, (0, 0.32, -0.06), (0.16, 0.16, 0.15), root,
+               bevel=0.04, rotation_x=0.14)
+    # 鬃毛：贴在脖子的背脊上（斜着的一薄条），跟着脖子一起动。
+    _child_box("Horse_Mane", neck_pivot, (0, 0.11, 0.30), (0.045, 0.30, 0.09), root,
+               bevel=0.02, rotation_x=-0.62)
+    # 耳朵挂在头 pivot 上：头一低，耳朵跟着低。
     for sx, name in ((1, "Horse_Ear_L"), (-1, "Horse_Ear_R")):
-        _child_box(name, head_pivot, (sx * 0.06, 0.03, 0.11), (0.05, 0.05, 0.13), root,
+        _child_box(name, head_pivot, (sx * 0.06, 0.02, 0.11), (0.04, 0.05, 0.12), root,
                    bevel=0.02, rotation_x=-0.10)
     nodes["Horse_Head"] = head_pivot
     nodes["Horse_Neck"] = neck_pivot
@@ -331,10 +404,10 @@ def build(report):
         _box(f"TrimSide_{tag}", (sx * (BODY_W / 2 + 0.005), 0, FLOOR_Z + BODY_H / 2),
              (0.02, BODY_L * 0.96, 0.03), root, bevel=0.0)
 
-    # 马鞍毯：让"马背上一块布"把马和车厢的配色连起来（挂在 Horse_Body 下，
-    # 所以它天然跟着身体，而不是浮在空中）。
-    blanket = _box("Horse_SaddleBlanket", (0, HORSE_Y, HORSE_BODY_Z + HORSE_BODY_H / 2 + 0.01),
-                   (HORSE_BODY_W * 1.06, 0.46, 0.03), root, bevel=0.01)
+    # 马鞍毯：让"马背上一块布"把马和车厢的配色连起来。
+    # 高度必须贴住放样躯体的背线（ring 顶 ≈ 1.23 m），按旧方块高度算会飘在半空。
+    blanket = _box("Horse_SaddleBlanket", (0, HORSE_Y, 1.235),
+                   (0.46, 0.50, 0.025), root, bevel=0.01)
 
     # --- 车窗：两侧各两扇 + 车门一扇 -----------------------------------------
     # 车身是实心 box，所以"窗"是贴在侧壁外面的薄板：深色玻璃 + 金色窗框。
