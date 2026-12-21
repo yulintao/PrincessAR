@@ -92,6 +92,10 @@ public final class CarriageController {
     private var horseBodyUpLocal = SIMD3<Float>(0, 1, 0)
     /// `Horse_Body` 的静止朝向。俯仰是"静止朝向 × 俯仰角"，不能逐帧相乘。
     private var horseBodyBaseOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+    /// `Body`（整节车厢）的静止本地位置与朝向：悬挂起伏同样是"静止 + 位移"。
+    private var carriageBodyBase: SIMD3<Float>?
+    private var carriageBodyUpLocal = SIMD3<Float>(0, 1, 0)
+    private var carriageBodyBaseOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
     public let bundle: Bundle
     public let geometry: CarriageGeometry
 
@@ -124,6 +128,13 @@ public final class CarriageController {
         horseBodyUpLocal = body?.parent?.convert(direction: SIMD3<Float>(0, 1, 0), from: nil)
             ?? SIMD3<Float>(0, 1, 0)
         horseBodyBaseOrientation = body?.orientation ?? simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+        // 车厢壳体挂在 `Body` 下，悬挂起伏要写同一个 pivot：同样是"世界向上 →
+        // 父节点本地"，避免根节点那层轴转换把车厢推动成水平漂移。
+        let cabin = entity.findEntity(named: CarriageNode.body.rawValue)
+        carriageBodyBase = cabin?.position
+        carriageBodyUpLocal = cabin?.parent?.convert(direction: SIMD3<Float>(0, 1, 0), from: nil)
+            ?? SIMD3<Float>(0, 1, 0)
+        carriageBodyBaseOrientation = cabin?.orientation ?? simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
         return entity
     }
 
@@ -132,6 +143,8 @@ public final class CarriageController {
         root = nil
         horseBodyBase = nil
         horseBodyBaseOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+        carriageBodyBase = nil
+        carriageBodyBaseOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
     }
 
     /// 应用一帧姿态。`origin` 是停车点在父坐标系里的位置。
@@ -148,6 +161,15 @@ public final class CarriageController {
         }
         if let door = root.findEntity(named: CarriageNode.door.rawValue) {
             door.orientation = simd_quatf(angle: pose.doorAngle, axis: SIMD3<Float>(0, 0, 1))
+        }
+        // 车厢悬挂：整节车厢（墙、顶、座椅、垂帘、门）挂在 `Body` 下，所以一根 pivot
+        // 就能让它上下颠一下、侧倾一点；车轮、车轴、辕杆留在 root，仍压在地上。
+        if let cabin = root.findEntity(named: CarriageNode.body.rawValue),
+           let base = carriageBodyBase {
+            cabin.position = base + carriageBodyUpLocal * pose.bodyLift
+            // 绕车身长轴（本地 Y）侧倾：先乘静止朝向，反复应用也不会累加。
+            cabin.orientation = carriageBodyBaseOrientation
+                * simd_quatf(angle: pose.bodyRoll, axis: SIMD3<Float>(0, 1, 0))
         }
         applyHorse(horse)
     }

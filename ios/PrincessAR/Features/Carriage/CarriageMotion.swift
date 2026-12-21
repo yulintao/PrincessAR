@@ -27,9 +27,14 @@ public struct CarriagePose: Equatable, Sendable {
     public var distance: Float
     /// 是否已经停稳（车轮不再转）。
     public var isParked: Bool
+    /// 车厢悬挂的竖直位移（米，负值=压下去）。跟着车轮转过的圈数走，停车时归零。
+    public var bodyLift: Float
+    /// 车厢侧向摇摆（弧度，绕车身长轴）。四轮不平同高时的"晃一下"。
+    public var bodyRoll: Float
 
     public static let rest = CarriagePose(offset: .zero, wheelSpin: 0, doorAngle: 0,
-                                          distance: 0, isParked: true)
+                                          distance: 0, isParked: true,
+                                          bodyLift: 0, bodyRoll: 0)
 }
 
 /// 入场参数。默认值与 `EntranceTimeline` 的阶段时长无关——这里只管"走多远、
@@ -46,19 +51,35 @@ public struct CarriageGeometry: Equatable, Sendable {
     public var doorOpenAngle: Float
     /// 公主下车后向前走的距离（米）。
     public var exitWalkDistance: Float
+    /// 车厢悬挂的竖直起伏幅度（米）。
+    public var bodyBobAmplitude: Float
+    /// 车轮每转一圈，车厢上下颠几下（土路/石板路的颠簸频率）。
+    public var bodyBobPerRevolution: Float
+    /// 车厢侧倾幅度（弧度）。
+    public var bodyRollAmplitude: Float
+    /// 悬挂"满幅"对应的速度（米/秒）。低于这个速度按比例减弱，停车归零。
+    public var suspensionSpeedReference: Float
 
     public init(travelDistance: Float = 5.0,
                 parkOffsetX: Float = 1.35,
                 parkOffsetY: Float = 0.15,
                 wheelRadius: Float = 0.34,
                 doorOpenAngle: Float = 110 * .pi / 180,
-                exitWalkDistance: Float = 1.10) {
+                exitWalkDistance: Float = 1.10,
+                bodyBobAmplitude: Float = 0.012,
+                bodyBobPerRevolution: Float = 2.0,
+                bodyRollAmplitude: Float = 0.010,
+                suspensionSpeedReference: Float = 1.4) {
         self.travelDistance = travelDistance
         self.parkOffsetX = parkOffsetX
         self.parkOffsetY = parkOffsetY
         self.wheelRadius = wheelRadius
         self.doorOpenAngle = doorOpenAngle
         self.exitWalkDistance = exitWalkDistance
+        self.bodyBobAmplitude = bodyBobAmplitude
+        self.bodyBobPerRevolution = bodyBobPerRevolution
+        self.bodyRollAmplitude = bodyRollAmplitude
+        self.suspensionSpeedReference = suspensionSpeedReference
     }
 
     public static let blockout = CarriageGeometry()
@@ -105,9 +126,26 @@ public enum CarriageMotion {
         }
     }
 
+    /// 车厢悬挂：把"车轮转了多少"和"现在有多快"变成车身的一点点下沉与侧倾。
+    /// 不用另一套时间轴——相位取自车轮转角，所以颠簸永远和轮子同步；速度决定增益，
+    /// 停车时增益归零，车厢就稳稳停住，不会停在"半沉"的姿势上。
+    public static func suspension(speed: Float, wheelSpin: Float,
+                                  geometry: CarriageGeometry) -> (lift: Float, roll: Float) {
+        let gain = min(max(speed / max(geometry.suspensionSpeedReference, 0.01), 0), 1)
+        guard gain > 0 else { return (0, 0) }
+        // 压在下面（负值）比弹起来更符合观感：车轮掉进坑里，车身被自重压下去。
+        let lift = -geometry.bodyBobAmplitude * gain
+            * abs(sin(wheelSpin * geometry.bodyBobPerRevolution - 0.30))
+        // 侧倾频率故意和上下颠簸错开：四个轮子不会同时压到同一块石头。
+        let roll = geometry.bodyRollAmplitude * gain
+            * sin(wheelSpin * 1.5 - 0.80)
+        return (lift, roll)
+    }
+
     /// 给定阶段与阶段内进度，算出马车该处于什么姿态。
     public static func pose(phase: EntrancePhase, progress: Float,
-                            geometry: CarriageGeometry = .blockout) -> CarriagePose {
+                            geometry: CarriageGeometry = .blockout,
+                            speed: Float = 0) -> CarriagePose {
         let travelled = travelledFraction(phase: phase, progress: progress)
         let offset = SIMD3<Float>(-(1 - travelled) * geometry.travelDistance,
                                   geometry.parkOffsetY,
@@ -117,8 +155,10 @@ public enum CarriageMotion {
         let spin = distance / max(geometry.wheelRadius, 0.01)
         let angle = doorAngle(phase: phase, progress: progress, geometry: geometry)
         let parked = travelled >= 1.0 && phase != .aborted
+        let suspension = suspension(speed: speed, wheelSpin: spin, geometry: geometry)
         return CarriagePose(offset: offset, wheelSpin: spin, doorAngle: angle,
-                            distance: distance, isParked: parked)
+                            distance: distance, isParked: parked,
+                            bodyLift: suspension.lift, bodyRoll: suspension.roll)
     }
 
     /// 公主下车时的位移：从车门位置走回她自己的站位。

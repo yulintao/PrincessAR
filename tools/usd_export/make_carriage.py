@@ -558,6 +558,27 @@ def build(report):
     door_frame.matrix_parent_inverse = Matrix.Identity(4)
     door_frame.location = (0.045, -DOOR_W / 2, DOOR_H * 0.70)
 
+    # --- 车身成为真正的 pivot（悬挂起伏的前提）--------------------------------
+    # `Body` 原来是空 EMPTY（只给 App 校验"节点存在"），墙、顶、座椅全是 root 的孩子，
+    # 所以写 `Body` 的位移等于空转——轮次 21 已经在马身上踩过这个坑。这里把整节车厢
+    # （壳体、内饰、垂帘、门窗框、灯笼、车门 pivot）挂到 `Body` 下，本地坐标 = 原世界
+    # 坐标 − `Body` 原点；底盘、车轴、车轮、辕杆仍留在 root，它们是"行走机构"，
+    # 车厢弹跳时轮子必须还压在地上。
+    body_pivot = nodes["Body"]
+    body_origin = body_pivot.location.copy()
+    cabin_prefixes = ("WallSide_", "WallEnd_", "Cabin", "Pillar_", "Trim",
+                      "WindowFrame_", "Roof", "Bench", "Lantern_")
+    cabin_members = [obj for obj in list(root.objects)
+                     if obj is not body_pivot
+                     and obj.name.startswith(cabin_prefixes)
+                     and obj.parent is None]
+    cabin_members.append(door_pivot)
+    for obj in cabin_members:
+        world = obj.location.copy()
+        obj.parent = body_pivot
+        obj.matrix_parent_inverse = Matrix.Identity(4)
+        obj.location = world - body_origin
+
     legs, horse_spec = _build_horse(root, nodes)
     # 鞍毯挂到马身 pivot 上：马身起伏 2 cm 时毯子不能留在原地穿模。
     # 必须等 `_build_horse` 建完 `Horse_Body` 之后再挂。
@@ -709,11 +730,24 @@ def build(report):
                  getattr(nodes.get("Horse_Tail_2"), "type", None) == "EMPTY"
                  and getattr(nodes["Horse_Tail_2"], "parent", None) is nodes["Horse_Tail"],
                  severity="error")
+    # 轮次 25：整节车厢必须挂在 `Body` 下——否则 App 写 `Body` 的位移是空转
+    # （壳体和座椅还是 root 的孩子，车厢不会弹）。车轮必须留在 root 外，
+    # 否则"车厢弹跳"会把轮子一起抬离地面。
+    report.check("body_is_cabin_pivot",
+                 all(getattr(o, "parent", None) is nodes["Body"] for o in cabin_members)
+                 and len(cabin_members) >= 20,
+                 severity="error")
+    report.check("wheels_stay_on_ground",
+                 all(wheel.parent is None for wheel, _hub in wheels.values()),
+                 severity="error")
     # 轮次 18 的三条硬检查：车身必须是壳体（否则"窗洞"是假的）、窗洞要真的空、
     # 马必须有眼睛，否则又退回"方块头"。
+    # 门那一侧（−X）中段留门洞，所以是 5 块（上下沿 + 3 段竖条）；另一侧 6 块，共 11 块。
+    # 这里改成按 `bpy.data.objects` 数（墙体已经挂到 `Body` 下，root.objects 只剩
+    # 行走机构和马的腿了）。
     report.check("body_is_shell",
                  getattr(nodes.get("Body"), "type", None) == "EMPTY"
-                 and sum(1 for o in root.objects if o.name.startswith("WallSide_")) == 12,
+                 and sum(1 for o in bpy.data.objects if o.name.startswith("WallSide_")) == 11,
                  severity="error")
     report.check("cabin_window_openings",
                  sum(1 for o in root.objects if o.name.startswith("WindowFrame_")) == 17

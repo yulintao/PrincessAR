@@ -69,7 +69,17 @@ def run(args):
     scene.render.image_settings.file_format = "PNG"
     scene.world = bpy.data.worlds.new("PreviewWorld")
     scene.world.use_nodes = True
-    scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.18, 0.19, 0.22, 1)
+    # Blender 5.x 新建 world 不一定自带名为 "Background" 的节点（按名字取会 KeyError），
+    # 所以按类型找；找不到就自己补一个。
+    nodes = scene.world.node_tree.nodes
+    background = next((n for n in nodes if n.type == "BACKGROUND"), None)
+    if background is None:
+        background = nodes.new("ShaderNodeBackground")
+        output = next((n for n in nodes if n.type == "OUTPUT_WORLD"), None)
+        if output is None:
+            output = nodes.new("ShaderNodeOutputWorld")
+        scene.world.node_tree.links.new(background.outputs[0], output.inputs["Surface"])
+    background.inputs[0].default_value = (0.18, 0.19, 0.22, 1)
 
     key = bpy.data.objects.new("Key", bpy.data.lights.new("Key", type="AREA"))
     key.data.energy = 400

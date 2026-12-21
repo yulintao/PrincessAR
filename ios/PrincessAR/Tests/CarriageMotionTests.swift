@@ -100,5 +100,51 @@ final class CarriageMotionTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(x, last, "下车位移必须单调向站位靠拢")
             last = x
         }
+    func testSuspensionIsStillWhenParkedAndBobsOnlyDownwards() {
+        // 停稳：速度 0 → 车厢既不沉也不晃。这条最要紧——相位取自车轮转角，
+        // 若把"增益"也算进相位，车停住时车厢会卡在"半沉"的姿势上。
+        let stopped = CarriageMotion.suspension(speed: 0, wheelSpin: 12.5, geometry: geometry)
+        XCTAssertEqual(stopped.lift, 0, accuracy: 1e-6)
+        XCTAssertEqual(stopped.roll, 0, accuracy: 1e-6)
+
+        // 跑起来：只压下去（lift ≤ 0），幅度有界；侧倾有界且可正可负。
+        var sawRoll = false
+        for step in 0...40 {
+            let result = CarriageMotion.suspension(speed: geometry.suspensionSpeedReference,
+                                                   wheelSpin: Float(step) * 0.4,
+                                                   geometry: geometry)
+            XCTAssertLessThanOrEqual(result.lift, 0, "车厢只能被压下去，不能浮起来")
+            XCTAssertLessThanOrEqual(abs(result.lift), geometry.bodyBobAmplitude + 1e-6)
+            XCTAssertLessThanOrEqual(abs(result.roll), geometry.bodyRollAmplitude + 1e-6)
+            if abs(result.roll) > 1e-4 { sawRoll = true }
+        }
+        XCTAssertTrue(sawRoll, "侧倾必须有实际摆动，不能是恒 0")
+
+        // 半速时幅度明显更小，但不是 0（起步就有反应）。
+        let slow = CarriageMotion.suspension(speed: geometry.suspensionSpeedReference / 2,
+                                             wheelSpin: 1.0, geometry: geometry)
+        let fast = CarriageMotion.suspension(speed: geometry.suspensionSpeedReference,
+                                             wheelSpin: 1.0, geometry: geometry)
+        XCTAssertGreaterThan(abs(slow.lift), 0)
+        XCTAssertLessThan(abs(slow.lift), abs(fast.lift) + 1e-6, "慢速幅度更小")
+    }
+
+    func testPoseCarriesTheSuspensionOnlyWhileMoving() {
+        // pose(...) 只是把悬挂接进同一份姿态；不传 speed 时必须还是老的纯行走姿态，
+        // 这样旧测试与"静止展示"都不会被悬挂打扰。
+        let parked = CarriageMotion.pose(phase: .princessArrived, progress: 1, geometry: geometry)
+        XCTAssertEqual(parked.bodyLift, 0, accuracy: 1e-6)
+        XCTAssertEqual(parked.bodyRoll, 0, accuracy: 1e-6)
+
+        let moving = CarriageMotion.pose(phase: .carriageApproaching, progress: 0.6,
+                                         geometry: geometry,
+                                         speed: geometry.suspensionSpeedReference)
+        XCTAssertLessThan(moving.bodyLift, 0, "行驶中车厢应被压下去一点")
+        XCTAssertEqual(moving.bodyLift,
+                       CarriageMotion.suspension(
+                           speed: geometry.suspensionSpeedReference,
+                           wheelSpin: moving.wheelSpin,
+                           geometry: geometry).lift,
+                       accuracy: 1e-6, "悬挂相位必须来自同一个车轮转角")
     }
 }

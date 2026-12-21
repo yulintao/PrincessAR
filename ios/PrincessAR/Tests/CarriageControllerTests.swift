@@ -255,6 +255,46 @@ final class CarriageControllerTests: XCTestCase {
         XCTAssertEqual(abs(tip.orientation.angle), 0, accuracy: 1e-4, "停稳后尾梢归零")
     }
 
+    func testCabinSuspensionMovesOnlyTheShell() throws {
+        // 悬挂写在 `Body` 这一个 pivot 上：整节车厢（墙/座椅/门）跟着下沉与侧倾，
+        // 车轮必须还压在地上。也验证"静止位置 + 位移"，重复应用不累加。
+        let controller = try loadOrSkip()
+        let root = try XCTUnwrap(controller.root)
+        let body = try XCTUnwrap(root.findEntity(named: CarriageNode.body.rawValue))
+        let wheel = try XCTUnwrap(root.findEntity(named: CarriageNode.wheelFrontLeft.rawValue))
+        let baseWorld = body.position(relativeTo: nil)
+        let wheelBaseWorld = wheel.position(relativeTo: nil)
+
+        var pose = CarriagePose.rest
+        pose.bodyLift = -0.012
+        controller.apply(pose)
+        XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y - 0.012, accuracy: 1e-4,
+                       "车厢必须在世界里竖直下沉 bodyLift")
+        let drift = body.position(relativeTo: nil) - baseWorld
+        XCTAssertEqual(hypot(drift.x, drift.z), 0, accuracy: 1e-4,
+                       "悬挂不能把车厢沿水平方向推走")
+        XCTAssertEqual(wheel.position(relativeTo: nil).y, wheelBaseWorld.y, accuracy: 1e-4,
+                       "车轮必须仍压在地上")
+        XCTAssertEqual(abs(body.orientation.angle), 0, accuracy: 1e-4,
+                       "只有位移时不该带出侧倾角")
+
+        pose.bodyLift = 0
+        pose.bodyRoll = 0.01
+        controller.apply(pose)
+        XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y, accuracy: 1e-4)
+        XCTAssertEqual(abs(body.orientation.angle), 0.01, accuracy: 1e-4,
+                       "侧倾必须写到车厢朝向")
+
+        for _ in 0..<4 { controller.apply(pose) }
+        XCTAssertEqual(abs(body.orientation.angle), 0.01, accuracy: 1e-4,
+                       "同一帧重复应用不能累加侧倾")
+
+        controller.apply(.rest)
+        XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y, accuracy: 1e-4)
+        XCTAssertEqual(abs(body.orientation.angle), 0, accuracy: 1e-4,
+                       "停稳后车厢必须落回原位、回正")
+    }
+
     func testEveryHoofMeshExists() throws {
         // 蹄没有自己的契约节点（它是膝下的网格），所以这里按实体名逐个确认，
         // 免得哪天改了导出脚本、App 的找平动画静默失效。

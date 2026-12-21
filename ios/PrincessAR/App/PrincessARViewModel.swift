@@ -447,7 +447,7 @@ public final class PrincessARViewModel: ObservableObject {
         let progress: Float = duration > 0
             ? Float(min(max(entranceMachine.elapsedInPhase / duration, 0), 1))
             : 1
-        let pose = CarriageMotion.pose(phase: phase, progress: progress,
+        var pose = CarriageMotion.pose(phase: phase, progress: progress,
                                        geometry: carriage.geometry)
         // 马腿摆幅跟着"实际速度"走：这一帧走了多少米 ÷ 帧间隔。
         // 缓出到站时速度趋零，腿自然停下，不需要另写一段"停车动画"。
@@ -458,6 +458,12 @@ public final class PrincessARViewModel: ObservableObject {
         // 到站那一帧瞬时速度会从约 0.9 m/s 直接掉到 0；先过一阶平滑，腿才是
         // "减速—收步—站住"三步收干净，而不是四条腿同时被按暂停。
         let speed = horseSmoother.step(targetSpeed: rawSpeed, dt: Float(delta))
+        // 车厢悬挂也跟着平滑后的速度走：车轮相位已经由 pose.wheelSpin 给出，
+        // 这里只补"压多少、晃多少"，所以停车时车厢一定是稳稳落回原位。
+        let suspension = CarriageMotion.suspension(speed: speed, wheelSpin: pose.wheelSpin,
+                                                   geometry: carriage.geometry)
+        pose.bodyLift = suspension.lift
+        pose.bodyRoll = suspension.roll
         let horse = HorseGait.pose(distance: pose.distance, speed: speed,
                                    geometry: horseGeometry)
         carriage.apply(pose, horse: horse, origin: princessHomePosition)
