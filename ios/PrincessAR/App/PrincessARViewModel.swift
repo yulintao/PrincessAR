@@ -140,7 +140,10 @@ public final class PrincessARViewModel: ObservableObject {
         self.arView = arView
         sceneManager.createScene(in: arView)
         // 合影用：把当前画面（含 AR 内容）拍成 UIImage。
-        snapshotProvider = { [weak arView] in arView?.snapshot() }
+        snapshotProvider = { [weak arView] () -> UIImage? in
+            guard let arView else { return nil }
+            return arView.snapshot()
+        }
     }
 
     // MARK: - 合影
