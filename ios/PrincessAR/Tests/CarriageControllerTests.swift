@@ -224,6 +224,37 @@ final class CarriageControllerTests: XCTestCase {
         XCTAssertEqual(abs(mane.orientation.angle), 0, accuracy: 1e-4, "停稳后鬃毛归零")
     }
 
+    func testTailTipPivotSwingsAndLifts() throws {
+        // 尾梢是第二根 pivot，挂在 `Horse_Tail` 下；左右甩与抬角要能各自生效，
+        // 不能互相覆盖（同一个节点的两个旋转必须合成一个四元数）。
+        let controller = try loadOrSkip()
+        let root = try XCTUnwrap(controller.root)
+        let tip = try XCTUnwrap(root.findEntity(named: CarriageNode.horseTailTip.rawValue),
+                                "Horse_Tail_2 必须是独立 pivot")
+        XCTAssertEqual(tip.parent?.name, CarriageNode.horseTail.rawValue, "尾梢应挂在上半段尾巴下")
+
+        func pose(swing: Float, droop: Float) -> HorsePose {
+            HorsePose(legFrontLeft: 0, legFrontRight: 0,
+                      legRearLeft: 0, legRearRight: 0,
+                      kneeFrontLeft: 0, kneeFrontRight: 0,
+                      kneeRearLeft: 0, kneeRearRight: 0,
+                      neck: 0, head: 0,
+                      hoofFrontLeft: 0, hoofFrontRight: 0,
+                      hoofRearLeft: 0, hoofRearRight: 0,
+                      tail: 0, bodyLift: 0, bodyPitch: 0,
+                      mane: 0, tailTip: swing, tailDroop: droop)
+        }
+
+        controller.apply(.rest, horse: pose(swing: 0.2, droop: 0))
+        XCTAssertEqual(abs(tip.orientation.angle), 0.2, accuracy: 1e-4, "尾梢必须左右甩")
+
+        controller.apply(.rest, horse: pose(swing: 0, droop: 0.1))
+        XCTAssertEqual(abs(tip.orientation.angle), 0.1, accuracy: 1e-4, "尾梢必须能抬起")
+
+        controller.apply(.rest)
+        XCTAssertEqual(abs(tip.orientation.angle), 0, accuracy: 1e-4, "停稳后尾梢归零")
+    }
+
     func testEveryHoofMeshExists() throws {
         // 蹄没有自己的契约节点（它是膝下的网格），所以这里按实体名逐个确认，
         // 免得哪天改了导出脚本、App 的找平动画静默失效。

@@ -36,6 +36,8 @@ public enum CarriageNode: String, CaseIterable {
     case horseTail = "Horse_Tail"
     // 鬃毛 pivot：挂在脖子上，比脖子慢半拍地前后甩。
     case horseMane = "Horse_Mane"
+    // 尾梢 pivot：挂在上半段尾巴末端，比根段甩得更大更晚，并随俯仰抬起。
+    case horseTailTip = "Horse_Tail_2"
     // 马身：整匹马的躯干 pivot（make_carriage.py 里是 EMPTY，躯干/脖子/头/尾/鞍毯
     // 都挂在它下面）。写它的 Y 位移就是"马身上下起伏"，四条腿留在原地踩地。
     case horseBody = "Horse_Body"
@@ -223,6 +225,13 @@ public final class CarriageController {
         // 尾巴住在 Z 轴上：绕 Z 摆才能左右甩，而不是前后抬。
         if let tail = root.findEntity(named: CarriageNode.horseTail.rawValue) {
             tail.orientation = simd_quatf(angle: horse.tail, axis: SIMD3<Float>(0, 0, 1))
+        }
+        // 尾梢：左右甩（Z）叠上俯仰带来的抬角（X），两个旋转必须合成一个四元数，
+        // 分开写会互相覆盖。
+        if let tip = root.findEntity(named: CarriageNode.horseTailTip.rawValue) {
+            let swing = simd_quatf(angle: horse.tailTip, axis: SIMD3<Float>(0, 0, 1))
+            let droop = simd_quatf(angle: horse.tailDroop, axis: xAxis)
+            tip.orientation = swing * droop
         }
     }
 

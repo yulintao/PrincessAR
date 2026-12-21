@@ -341,6 +341,15 @@ def _build_horse(root, nodes):
     tail_pivot.location = (0.0, -(HORSE_BODY_L / 2) + 0.02, 1.30 - HORSE_BODY_Z)
     _child_box("Horse_TailMesh", tail_pivot, (0, -0.05, -0.22), (0.09, 0.11, 0.50), root,
                bevel=0.04, rotation_x=0.42)
+    # 轮次 24：尾巴分两段。`Horse_Tail_2` 是尾梢 pivot，挂在上半段末端，
+    # 这样 App 可以让尾梢比根段更晚、更大一点地甩（真实的尾巴是"鞭子"，不是木棒）。
+    tail_tip = _empty("Horse_Tail_2", (0, 0, 0), root)
+    tail_tip.parent = tail_pivot
+    tail_tip.matrix_parent_inverse = Matrix.Identity(4)
+    tail_tip.location = (0.0, -0.06, -0.36)
+    _child_box("Horse_TailMesh2", tail_tip, (0, 0, -0.19), (0.075, 0.085, 0.38), root,
+               bevel=0.03, rotation_x=0.28)
+    nodes["Horse_Tail_2"] = tail_tip
     nodes["Horse_Tail"] = tail_pivot
 
     HorseSpec = {
@@ -695,6 +704,10 @@ def build(report):
                  severity="error")
     report.check("horse_tail_follows_body",
                  getattr(nodes["Horse_Tail"], "parent", None) is nodes["Horse_Body"],
+                 severity="error")
+    report.check("horse_tail_two_segments",
+                 getattr(nodes.get("Horse_Tail_2"), "type", None) == "EMPTY"
+                 and getattr(nodes["Horse_Tail_2"], "parent", None) is nodes["Horse_Tail"],
                  severity="error")
     # 轮次 18 的三条硬检查：车身必须是壳体（否则"窗洞"是假的）、窗洞要真的空、
     # 马必须有眼睛，否则又退回"方块头"。

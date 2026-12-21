@@ -263,6 +263,43 @@ final class HorseGaitTests: XCTestCase {
         XCTAssertGreaterThan(half, 0.2 * full, "但不能完全没有")
     }
 
+    func testTailTipLagsAndLiftsWithThePitch() {
+        // 尾梢两件事：比根段更晚到峰值；抬头角由俯仰耦合，且低头时向上。
+        let rest = HorseGait.pose(distance: 0, speed: 0, geometry: geometry)
+        XCTAssertEqual(rest.tailTip, 0)
+        XCTAssertEqual(rest.tailDroop, 0)
+
+        var tipPeakIndex = -1
+        var rootPeakIndex = -1
+        var tipPeak: Float = -1
+        var rootPeak: Float = -1
+        let samples = 60
+        for step in 0...samples {
+            let distance = geometry.strideLength * Float(step) / Float(samples)
+            let pose = HorseGait.pose(distance: distance, speed: geometry.nominalSpeed,
+                                      geometry: geometry)
+            if pose.tailTip > tipPeak { tipPeak = pose.tailTip; tipPeakIndex = step }
+            if pose.tail > rootPeak { rootPeak = pose.tail; rootPeakIndex = step }
+            XCTAssertLessThanOrEqual(abs(pose.tailTip), geometry.tailTipAmplitude + 1e-5,
+                                     "尾梢摆幅不能超过配置")
+        }
+        XCTAssertGreaterThan(tipPeakIndex, rootPeakIndex, "尾梢必须比根段晚到峰值")
+    }
+
+    func testTailDroopIsDrivenByTheBodyPitch() {
+        // 俯仰 → 尾梢抬角的耦合必须是一条直线：droop = −pitch × 系数。
+        for speed in [geometry.walkTrotSpeed, geometry.nominalSpeed] {
+            for step in 0...8 {
+                let distance = geometry.strideLength * Float(step) / 8
+                let pose = HorseGait.pose(distance: distance, speed: speed, geometry: geometry)
+                XCTAssertEqual(pose.tailDroop,
+                               -pose.bodyPitch * geometry.tailDroopCoupling, accuracy: 1e-5,
+                               "尾梢抬起必须只由俯仰决定")
+                XCTAssertGreaterThan(pose.tailDroop, 0, "低头时尾梢应当向上")
+            }
+        }
+    }
+
     func testSmootherApproachesTargetMonotonically() {
         // 加速段：每帧都往上走、绝不越过目标，1 秒后基本贴住目标速度。
         var smoother = HorseSpeedSmoother(tau: 0.35)

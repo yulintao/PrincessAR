@@ -53,6 +53,13 @@ public struct HorseGeometry: Equatable, Sendable {
     public var maneAmplitude: Float
     /// 鬃毛相对脖子的相位滞后（弧度）。
     public var manePhaseLag: Float
+    /// 尾梢摆动幅度（弧度）。尾巴分两段，尾梢比根段甩得更大、更晚。
+    public var tailTipAmplitude: Float
+    /// 尾梢相对根段的相位滞后（弧度）。
+    public var tailTipPhaseLag: Float
+    /// 俯仰 → 尾梢抬角的耦合系数。马低头拉车时后躯抬高，尾巴会往上甩，
+    /// 所以这里是"负俯仰 × 正系数"（符号已在 Blender 里量过顶点高度确认）。
+    public var tailDroopCoupling: Float
 
     public init(strideLength: Float = 1.15,
                 legAmplitude: Float = 0.34,
@@ -66,7 +73,10 @@ public struct HorseGeometry: Equatable, Sendable {
                 bodyPitchAmplitude: Float = 0.06,
                 bodyPitchBobFactor: Float = 0.25,
                 maneAmplitude: Float = 0.10,
-                manePhaseLag: Float = 0.6) {
+                manePhaseLag: Float = 0.6,
+                tailTipAmplitude: Float = 0.35,
+                tailTipPhaseLag: Float = 0.45,
+                tailDroopCoupling: Float = 1.5) {
         self.strideLength = strideLength
         self.legAmplitude = legAmplitude
         self.kneeAmplitude = kneeAmplitude
@@ -80,6 +90,9 @@ public struct HorseGeometry: Equatable, Sendable {
         self.bodyPitchBobFactor = bodyPitchBobFactor
         self.maneAmplitude = maneAmplitude
         self.manePhaseLag = manePhaseLag
+        self.tailTipAmplitude = tailTipAmplitude
+        self.tailTipPhaseLag = tailTipPhaseLag
+        self.tailDroopCoupling = tailDroopCoupling
     }
 
     public static let blockout = HorseGeometry()
@@ -115,6 +128,10 @@ public struct HorsePose: Equatable, Sendable {
     public var bodyPitch: Float = 0
     /// 鬃毛摆动（弧度）：比脖子慢半拍，幅度也小，看起来像被风吹着拖。
     public var mane: Float = 0
+    /// 尾梢左右甩（弧度，绕 Z）：比根段大、比根段晚。
+    public var tailTip: Float = 0
+    /// 尾梢抬角（弧度，绕 X）：由马身俯仰耦合，低头拉车时尾巴往上送。
+    public var tailDroop: Float = 0
 
     public static let rest = HorsePose(legFrontLeft: 0, legFrontRight: 0,
                                        legRearLeft: 0, legRearRight: 0,
@@ -123,7 +140,8 @@ public struct HorsePose: Equatable, Sendable {
                                        neck: 0, head: 0,
                                        hoofFrontLeft: 0, hoofFrontRight: 0,
                                        hoofRearLeft: 0, hoofRearRight: 0,
-                                       tail: 0, bodyLift: 0, bodyPitch: 0, mane: 0)
+                                       tail: 0, bodyLift: 0, bodyPitch: 0, mane: 0,
+                                       tailTip: 0, tailDroop: 0)
 }
 
 public enum HorseGait {
@@ -190,6 +208,10 @@ public enum HorseGait {
         func hoofAngle(_ offset: Float) -> Float {
             return -(legAngle(offset) + kneeAngle(offset)) * geometry.hoofCompensation
         }
+        // 俯仰先算成局部量：身子要用它，尾梢的抬角也是它的耦合结果。
+        let ratio = a / max(geometry.legAmplitude, 0.001)
+        let pitch = -geometry.bodyPitchAmplitude * ratio
+            * (1 + geometry.bodyPitchBobFactor * sin(p))
 
         return HorsePose(
             legFrontLeft: legAngle(offsets.frontLeft),
@@ -210,16 +232,20 @@ public enum HorseGait {
             // 马身起伏：一个步幅两拍（abs(sin)），正好和点头同频——头点下去时
             // 身体也落到最低点，看着才"一步一沉"。蹄着地那半圈身体最低。
             bodyLift: -geometry.bodyBobAmplitude
-                * (a / max(geometry.legAmplitude, 0.001))
+                * ratio
                 * abs(sin(p)),
             // 俯仰：先按速度"低头"（负角），再叠一个两步幅一拍的轻微摆动。
-            bodyPitch: -geometry.bodyPitchAmplitude
-                * (a / max(geometry.legAmplitude, 0.001))
-                * (1 + geometry.bodyPitchBobFactor * sin(p)),
+            bodyPitch: pitch,
             // 鬃毛滞后：比脖子晚一个相位角，幅度更小，看起来才像"被带着甩"。
             mane: geometry.maneAmplitude
-                * (a / max(geometry.legAmplitude, 0.001))
-                * sin(p - geometry.manePhaseLag)
+                * ratio
+                * sin(p - geometry.manePhaseLag),
+            // 尾梢：左右甩得比根段更大、更晚；再叠一个由俯仰带来的抬角
+            // （低头时躯干后段上抬，尾巴往上送，符号已在 Blender 量过顶点高度）。
+            tailTip: geometry.tailTipAmplitude
+                * ratio
+                * sin(p - geometry.tailTipPhaseLag),
+            tailDroop: -pitch * geometry.tailDroopCoupling
         )
     }
 }
