@@ -464,6 +464,11 @@ public final class PrincessARViewModel: ObservableObject {
                                                    geometry: carriage.geometry)
         pose.bodyLift = suspension.lift
         pose.bodyRoll = suspension.roll
+        // 灯笼呼吸跟时间走（不是跟距离）：车停住以后灯还在亮、还在喘。
+        let glow = CarriageMotion.lanternGlow(time: Float(entranceMachine.timeInEntrance),
+                                              geometry: carriage.geometry)
+        pose.lanternLeft = glow.left
+        pose.lanternRight = glow.right
         let horse = HorseGait.pose(distance: pose.distance, speed: speed,
                                    geometry: horseGeometry,
                                    time: Float(entranceMachine.timeInEntrance))

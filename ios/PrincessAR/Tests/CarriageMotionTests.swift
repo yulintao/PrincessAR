@@ -131,6 +131,44 @@ final class CarriageMotionTests: XCTestCase {
         XCTAssertLessThan(abs(slow.lift), abs(fast.lift) + 1e-6, "慢速幅度更小")
     }
 
+    func testLanternsBreatheAsymmetrically() {
+        // 亮度必须在 0…1 之间（会被直接写进 material intensity），且真的在变。
+        var minGlow: Float = 2
+        var maxGlow: Float = -1
+        for step in 0...200 {
+            let t = Float(step) / 200 * geometry.lanternPulsePeriod * 2
+            let glow = CarriageMotion.lanternGlow(time: t, geometry: geometry)
+            minGlow = min(minGlow, glow.left, glow.right)
+            maxGlow = max(maxGlow, glow.left, glow.right)
+            XCTAssertGreaterThanOrEqual(glow.left, 0)
+            XCTAssertLessThanOrEqual(glow.left, 1)
+            XCTAssertGreaterThanOrEqual(glow.right, 0)
+            XCTAssertLessThanOrEqual(glow.right, 1)
+        }
+        XCTAssertLessThan(minGlow, 0.4, "灯笼必须能暗下来")
+        XCTAssertGreaterThan(maxGlow, 0.8, "灯笼必须能亮起来")
+
+        // 两灯相位差 0.9 s：同一时刻亮度不该相同（同步闪的是电路，不是烛火）。
+        let paired = CarriageMotion.lanternGlow(time: 0.4, geometry: geometry)
+        XCTAssertGreaterThan(abs(paired.left - paired.right), 0.05, "两灯不能同步")
+
+        // 呼吸是周期性的（抖动幅度小，用容差吸收）。
+        let a = CarriageMotion.lanternGlow(time: 0.35, geometry: geometry)
+        let b = CarriageMotion.lanternGlow(time: 0.35 + geometry.lanternPulsePeriod,
+                                           geometry: geometry)
+        XCTAssertEqual(a.left, b.left, accuracy: 0.1, "一个周期后亮度应回到同一档")
+    }
+
+    func testPoseCarriesTheLanternGlowFromTime() {
+        // 灯跟时间走：车停住（speed = 0）以后也照样亮，不会因为"没在走"就熄掉。
+        var pose = CarriagePose.rest
+        let glow = CarriageMotion.lanternGlow(time: 1.1, geometry: geometry)
+        pose.lanternLeft = glow.left
+        pose.lanternRight = glow.right
+        XCTAssertGreaterThan(pose.lanternLeft, 0, "静止姿态下灯笼仍应发光")
+        XCTAssertGreaterThan(pose.lanternRight, 0)
+    }
+
     func testPoseCarriesTheSuspensionOnlyWhileMoving() {
         // pose(...) 只是把悬挂接进同一份姿态；不传 speed 时必须还是老的纯行走姿态，
         // 这样旧测试与"静止展示"都不会被悬挂打扰。

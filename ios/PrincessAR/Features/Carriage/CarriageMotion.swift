@@ -31,10 +31,14 @@ public struct CarriagePose: Equatable, Sendable {
     public var bodyLift: Float = 0
     /// 车厢侧向摇摆（弧度，绕车身长轴）。四轮不平同高时的"晃一下"。
     public var bodyRoll: Float = 0
+    /// 两只灯笼的亮度（0…1）。左灯偏暖、节奏慢，右灯略有偏差，不同步。
+    public var lanternLeft: Float = 0
+    public var lanternRight: Float = 0
 
     public static let rest = CarriagePose(offset: .zero, wheelSpin: 0, doorAngle: 0,
                                           distance: 0, isParked: true,
-                                          bodyLift: 0, bodyRoll: 0)
+                                          bodyLift: 0, bodyRoll: 0,
+                                          lanternLeft: 0, lanternRight: 0)
 }
 
 /// 入场参数。默认值与 `EntranceTimeline` 的阶段时长无关——这里只管"走多远、
@@ -59,6 +63,11 @@ public struct CarriageGeometry: Equatable, Sendable {
     public var bodyRollAmplitude: Float
     /// 悬挂"满幅"对应的速度（米/秒）。低于这个速度按比例减弱，停车归零。
     public var suspensionSpeedReference: Float
+    /// 灯笼呼吸的周期（秒）与两灯的相位差（秒）。灯是"活"的，不能一直一个亮度。
+    public var lanternPulsePeriod: Float
+    public var lanternPhaseOffset: Float
+    /// 亮到最满时灯笼放大的比例（1.05 = 大 5%）。灯芯亮起来会显得更"鼓"。
+    public var lanternScaleDepth: Float
 
     public init(travelDistance: Float = 5.0,
                 parkOffsetX: Float = 1.35,
@@ -69,7 +78,10 @@ public struct CarriageGeometry: Equatable, Sendable {
                 bodyBobAmplitude: Float = 0.012,
                 bodyBobPerRevolution: Float = 2.0,
                 bodyRollAmplitude: Float = 0.010,
-                suspensionSpeedReference: Float = 1.4) {
+                suspensionSpeedReference: Float = 1.4,
+                lanternPulsePeriod: Float = 3.2,
+                lanternPhaseOffset: Float = 0.9,
+                lanternScaleDepth: Float = 0.05) {
         self.travelDistance = travelDistance
         self.parkOffsetX = parkOffsetX
         self.parkOffsetY = parkOffsetY
@@ -80,6 +92,9 @@ public struct CarriageGeometry: Equatable, Sendable {
         self.bodyBobPerRevolution = bodyBobPerRevolution
         self.bodyRollAmplitude = bodyRollAmplitude
         self.suspensionSpeedReference = suspensionSpeedReference
+        self.lanternPulsePeriod = lanternPulsePeriod
+        self.lanternPhaseOffset = lanternPhaseOffset
+        self.lanternScaleDepth = lanternScaleDepth
     }
 
     public static let blockout = CarriageGeometry()
@@ -140,6 +155,26 @@ public enum CarriageMotion {
         let roll = geometry.bodyRollAmplitude * gain
             * sin(wheelSpin * 1.5 - 0.80)
         return (lift, roll)
+    }
+
+    /// 灯笼亮度：慢呼吸（周期 3.2 s）+ 一点高频抖动（火苗的"跳"）。
+    /// 两灯相位差 0.9 s，所以不会一起亮一起暗——那是"电路同步"，不是烛火。
+    public static func lanternGlow(time: Float, offsetSeconds: Float = 0,
+                                   geometry: CarriageGeometry = .blockout) -> Float {
+        let period = max(geometry.lanternPulsePeriod, 0.01)
+        let t = time + offsetSeconds
+        let breath = 0.5 + 0.5 * sin(2 * .pi * t / period)
+        // 高频抖动幅度很小，但足以让亮度不是纯正弦（纯正弦看着像呼吸灯）。
+        let flicker = 0.06 * sin(t * 11.3 + offsetSeconds * 3.1)
+        return min(max(0.25 + 0.75 * breath + flicker, 0), 1)
+    }
+
+    /// 两灯一起算，省得调用方记相位。
+    public static func lanternGlow(time: Float,
+                                   geometry: CarriageGeometry = .blockout) -> (left: Float,
+                                                                              right: Float) {
+        (lanternGlow(time: time, offsetSeconds: 0, geometry: geometry),
+         lanternGlow(time: time, offsetSeconds: geometry.lanternPhaseOffset, geometry: geometry))
     }
 
     /// 给定阶段与阶段内进度，算出马车该处于什么姿态。

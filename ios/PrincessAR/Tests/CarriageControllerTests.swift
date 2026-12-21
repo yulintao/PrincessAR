@@ -335,6 +335,36 @@ final class CarriageControllerTests: XCTestCase {
                        "静止姿势要把耳朵放回外张角")
     }
 
+    func testLanternsGlowAndLeanWithoutStacking() throws {
+        // 亮度写成"灯笼放大"（1 + 深度 × 亮度）与自发光强度。这里断言缩放这条：
+        // 它既不依赖材质可读性，也足以证明"亮的时候灯真的鼓起来"。
+        let controller = try loadOrSkip()
+        let root = try XCTUnwrap(controller.root)
+        let left = try XCTUnwrap(root.findEntity(named: CarriageNode.lanternLeft.rawValue))
+        let right = try XCTUnwrap(root.findEntity(named: CarriageNode.lanternRight.rawValue))
+        let leftBase = left.scale
+        let rightBase = right.scale
+
+        var pose = CarriagePose.rest
+        pose.lanternLeft = 1
+        controller.apply(pose)
+        XCTAssertEqual(left.scale.x, leftBase.x * (1 + controller.geometry.lanternScaleDepth),
+                       accuracy: 1e-4, "最亮时左灯应胀到满幅")
+        XCTAssertEqual(right.scale.x, rightBase.x, accuracy: 1e-4, "右灯不该跟着左灯亮")
+
+        pose.lanternRight = 1
+        controller.apply(pose)
+        XCTAssertEqual(right.scale.x, rightBase.x * (1 + controller.geometry.lanternScaleDepth),
+                       accuracy: 1e-4)
+
+        for _ in 0..<4 { controller.apply(pose) }
+        XCTAssertEqual(left.scale.x, leftBase.x * (1 + controller.geometry.lanternScaleDepth),
+                       accuracy: 1e-4, "同一亮度重复应用不能把灯笼越吹越大")
+
+        controller.apply(.rest)
+        XCTAssertEqual(left.scale.x, leftBase.x, accuracy: 1e-4, "亮度归零时灯笼回到原尺寸")
+    }
+
     func testEveryHoofMeshExists() throws {
         // 蹄没有自己的契约节点（它是膝下的网格），所以这里按实体名逐个确认，
         // 免得哪天改了导出脚本、App 的找平动画静默失效。

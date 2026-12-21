@@ -41,6 +41,9 @@ public enum CarriageNode: String, CaseIterable {
     // 两只耳朵各一根 pivot（挂在头上）：抽动是绕耳根转，不会把耳根拔离头顶。
     case horseEarLeft = "Horse_Ear_L"
     case horseEarRight = "Horse_Ear_R"
+    // 车尾两盏灯笼：亮度会呼吸（自发光强度 + 一点点缩放），让车"活着"。
+    case lanternLeft = "Lantern_L"
+    case lanternRight = "Lantern_R"
     // 马身：整匹马的躯干 pivot（make_carriage.py 里是 EMPTY，躯干/脖子/头/尾/鞍毯
     // 都挂在它下面）。写它的 Y 位移就是"马身上下起伏"，四条腿留在原地踩地。
     case horseBody = "Horse_Body"
@@ -102,6 +105,8 @@ public final class CarriageController {
     /// 两只耳朵的静止朝向：原资源里耳朵本身带外张角，抽动要在这个静帧上叠加，
     /// 直接写角度会把外张角抹掉（耳朵会立正成一柱）。
     private var earBaseOrientations: [String: simd_quatf] = [:]
+    /// 两盏灯笼的静止缩放：呼吸是"1 + 深度 × 亮度"，不能逐帧累乘。
+    private var lanternBaseScales: [String: SIMD3<Float>] = [:]
     public let bundle: Bundle
     public let geometry: CarriageGeometry
 
@@ -147,6 +152,12 @@ public final class CarriageController {
                 earBaseOrientations[node.rawValue] = ear.orientation
             }
         }
+        lanternBaseScales = [:]
+        for node in [CarriageNode.lanternLeft, .lanternRight] {
+            if let lantern = entity.findEntity(named: node.rawValue) {
+                lanternBaseScales[node.rawValue] = lantern.scale
+            }
+        }
         return entity
     }
 
@@ -158,6 +169,7 @@ public final class CarriageController {
         carriageBodyBase = nil
         carriageBodyBaseOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
         earBaseOrientations = [:]
+        lanternBaseScales = [:]
     }
 
     /// 应用一帧姿态。`origin` 是停车点在父坐标系里的位置。
@@ -184,7 +196,30 @@ public final class CarriageController {
             cabin.orientation = carriageBodyBaseOrientation
                 * simd_quatf(angle: pose.bodyRoll, axis: SIMD3<Float>(0, 1, 0))
         }
+        for (node, glow) in [(CarriageNode.lanternLeft, pose.lanternLeft),
+                             (.lanternRight, pose.lanternRight)] {
+            guard let lantern = root.findEntity(named: node.rawValue) else { continue }
+            let scale = 1 + geometry.lanternScaleDepth * glow
+            lantern.scale = (lanternBaseScales[node.rawValue] ?? SIMD3<Float>(1, 1, 1))
+                * scale
+            applyLanternGlow(lantern, glow: glow)
+        }
         applyHorse(horse)
+    }
+
+    /// 灯笼的自发光：亮度 0 时留一点"余火"（1.2），1 时亮到 4.2。
+    /// 只改 material 的 intensity，不换材质，所以模拟器里也能跑。
+    private func applyLanternGlow(_ lantern: Entity, glow: Float) {
+        guard var model = lantern.model else { return }
+        let intensity = 1.2 + 3.0 * glow
+        var touched = false
+        for index in model.materials.indices {
+            guard var pbr = model.materials[index] as? PhysicallyBasedMaterial else { continue }
+            pbr.emissive.intensity = intensity
+            model.materials[index] = pbr
+            touched = true
+        }
+        if touched { lantern.model = model }
     }
 
     /// 马匹：肩/髋 pivot 摆动整条腿，膝 pivot 折小腿抬蹄，脖子与尾巴做次级运动。
