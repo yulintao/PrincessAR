@@ -797,3 +797,53 @@ CI 的 `ios-build` 现在会额外产出一个**模拟器 .app 包**（artifact 
 
 `arm64-apple-ios17.0-simulator` 的产物结构上装不进 iPhone；真机必须 Mac + Xcode 自动签名。
 这次复验只证明"干净环境能编译、107 条测试能过、产物能打包下载"，**不证明真机 AR 可用**。
+
+---
+
+## 轮次 18：车厢改成真壳体（能看见内饰）+ 放样马头 + 圆柱蹄（2026-12-21）
+
+用户要求"持续做到一个完整可运行的 App"，本轮继续补"看起来像成品"的部分。
+一切改动都只动几何与材质，**iOS 侧代码一行未改**（契约节点名和数量完全不变）。
+
+### 做了什么
+
+| 改动 | 之前 | 现在 |
+| --- | --- | --- |
+| 车身 | 实心 box + 外面贴一层玻璃板 | `Body` 改为 EMPTY，墙由 12 块板拼成（下沿/上沿/四段竖条），侧墙留出**真正的窗洞** |
+| 侧窗 | 贴在外壁的深色玻璃片 | 空窗洞 + 金色窗框勾边（16 根框），洞后能看见座椅和垂帘 |
+| 车门 | 门洞位于墙面上、门板压在前窗上 | 门居中（Y=0，宽 0.62），只有 −X 侧墙留门洞，另一侧中间是整墙（不会把车厢开成通洞） |
+| 内饰 | 无 | `CabinFloor` / `CabinSeat` / `CabinSeatBase` / `CabinBackrest`（暗红丝绒）+ 两侧 `CabinCurtain_*` |
+| 马头 | 方块 + 方块口鼻 + 方块耳 | 沿 Y 放样 6 环头骨（后脑→额→鼻梁→口鼻→鼻头，深 0.30 m、宽 0.22 m） |
+| 眼睛/鼻孔 | 无 | `Horse_Eye_L/R`（近黑、粗糙度 0.22）+ `Horse_Nostril_L/R` |
+| 耳朵 | 小方块 | 6 面锥体，外张 |
+| 鬃毛 | 一块斜方块 | 放样楔形（挂在 `Horse_Neck` 下，跟脖子一起动） |
+| 蹄 | 带倒角的方盒 | 12 边圆柱（Y 方向压 1.22 倍），`HorseHoof` 深色材质 |
+| 灯笼 | 普通球 | `CarriageLantern` 自发光暖光（Emission Strength 4.0） |
+| 胸/肩 | 前胸突然收细 | 补一环 0.19×0.23，肩部到 0.15×0.19，侧面不再是"细脖子插进蛋" |
+
+顺带修掉一个**环境级**问题：`tools/common/mmd_env.py` 原来只按 legacy add-on 名
+`mmd_tools` 启用 MMD Tools，本机 Blender 5.3 装的是扩展形态
+`bl_ext.blender_org.mmd_tools`，于是 `export_usd.py` 直接
+`RuntimeError: MMD Tools could not be enabled`。现在两个模块名依次尝试，导出恢复。
+
+### 报告检查（`assets/intermediate/reports/carriage.json`）
+
+14 条检查全部 true，其中本轮新增 5 条硬检查：
+
+- `body_is_shell`：`Body` 是 EMPTY 且 `WallSide_*` 共 12 块
+- `cabin_window_openings`：`WindowFrame_*` 17 根，且**不存在** `WindowGlass_L/R*`（窗是真空洞）
+- `cabin_has_interior`：`CabinSeat` / `CabinBackrest` / `CabinFloor` 都在
+- `horse_has_eyes`：`Horse_Eye_L` / `Horse_Eye_R` 都在
+- `hooves_are_round`：每个 `*_Hoof` 顶点数 ≥ 24（圆柱，不是 8 顶点方盒）
+
+数字：**114 个 mesh / 5,388 三角 / `Carriage.usdz` 88,986 B**（轮次 16 是 97 mesh / 5,308 三角 / 81,062 B）。
+
+### 渲染核对
+
+- `round18_3q.png`（55°，全景：门居中、两侧窗洞 + 金框、马头有眼、圆柱蹄）
+- `round18_side.png`（270°，侧视：两个窗洞能看进去，窗内是暗部与帘）
+- `round18_head.png`（120°，近景：放样头骨、眼、锥耳、锥形圆腿）
+
+### 仍然是模拟器
+
+本轮只改 USDZ 与导出脚本，测试条数仍是 107（1 skip）。真机 AR 依旧未验收。

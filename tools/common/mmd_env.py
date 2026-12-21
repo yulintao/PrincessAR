@@ -75,14 +75,20 @@ def enable_mmd_tools(required=True):
 
     add_vendor_path()
     info = {"enabled": False, "module_file": None, "version": None}
-    try:
-        mod = addon_utils.enable("mmd_tools", default_set=True)
-        if mod is not None:
-            info["enabled"] = True
-            info["module_file"] = getattr(mod, "__file__", None)
-            info["version"] = _mmd_version(mod)
-    except Exception as exc:  # pragma: no cover - depends on local install
-        info["error"] = repr(exc)
+    # Blender 4.2+ 两种安装形态并存：旧式 legacy add-on（模块名 `mmd_tools`）
+    # 和新式 extension（模块名 `bl_ext.blender_org.mmd_tools`）。只按前者启用会在
+    # 只装了扩展的机器上直接 RuntimeError，所以两条都试。
+    for module_name in ("mmd_tools", "bl_ext.blender_org.mmd_tools"):
+        try:
+            mod = addon_utils.enable(module_name, default_set=True)
+            if mod is not None:
+                info["enabled"] = True
+                info["module"] = module_name
+                info["module_file"] = getattr(mod, "__file__", None)
+                info["version"] = _mmd_version(mod)
+                break
+        except Exception as exc:  # pragma: no cover - depends on local install
+            info.setdefault("errors", []).append(f"{module_name}: {exc!r}")
 
     if required and not info["enabled"]:
         raise RuntimeError(

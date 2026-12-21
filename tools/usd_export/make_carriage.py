@@ -189,6 +189,21 @@ HORSE_FRONT_Y = 0.40
 HORSE_REAR_Y = -0.44
 
 
+def _parent_to(obj, parent, local_location, root, rotation_euler=None):
+    """把任意 mesh 挂到一个 pivot 下（本地坐标，`matrix_parent_inverse` 必须单位阵）。"""
+    from mathutils import Matrix
+
+    for coll in obj.users_collection:
+        coll.objects.unlink(obj)
+    root.objects.link(obj)
+    obj.parent = parent
+    obj.matrix_parent_inverse = Matrix.Identity(4)
+    obj.location = local_location
+    if rotation_euler is not None:
+        obj.rotation_euler = rotation_euler
+    return obj
+
+
 def _build_horse(root, nodes):
     """A node-named blockout horse: 4 leg pivots + neck + head + tail.
 
@@ -197,6 +212,7 @@ def _build_horse(root, nodes):
     motion. Nothing is baked, so the gait length always equals the distance
     actually travelled.
     """
+    import bpy
     from mathutils import Matrix
 
     # `Horse_Body` 是契约节点（EMPTY），真正的躯体是它下面的放样网格。
@@ -209,8 +225,8 @@ def _build_horse(root, nodes):
                 ((0, HORSE_Y - 0.40, 1.01), 0.19, 0.22),
                 ((0, HORSE_Y - 0.12, 0.99), 0.21, 0.24),
                 ((0, HORSE_Y + 0.18, 0.98), 0.20, 0.23),
-                ((0, HORSE_Y + 0.42, 1.02), 0.17, 0.21),
-                ((0, HORSE_Y + 0.52, 1.06), 0.13, 0.16)],
+                ((0, HORSE_Y + 0.42, 1.00), 0.19, 0.23),
+                ((0, HORSE_Y + 0.55, 1.05), 0.15, 0.19)],
                root, segments=12)
 
     # Neck + head：脖子也走放样（3D 脊线拱起、变细），整根挂在 `Horse_Neck` pivot 下，
@@ -226,21 +242,48 @@ def _build_horse(root, nodes):
                 ((0, 0.28, 0.45), 0.10, 0.10)],
                root, segments=10, parent=neck_pivot, smooth=True)
 
-    # 头：方块头 + muzzle + 立耳。头部单独是一个子 mesh，低下去时读成"点头"。
+    # 头：从"方块"改成沿 Y 轴放样的头骨（后脑 → 额 → 鼻梁 → 口鼻 → 鼻头）。
+    # 环是头 pivot 的本地坐标，所以点头时整颗头（含眼、鼻、耳）一起动。
     head_pivot = _empty("Horse_Head", (0.0, 0.30, 0.45), root)
     head_pivot.parent = neck_pivot
     head_pivot.matrix_parent_inverse = Matrix.Identity(4)
-    _child_box("Horse_HeadMesh", head_pivot, (0, 0.10, -0.01), (0.21, 0.40, 0.24), root,
-               bevel=0.06, rotation_x=0.14)
-    _child_box("Horse_Muzzle", head_pivot, (0, 0.32, -0.06), (0.16, 0.16, 0.15), root,
-               bevel=0.04, rotation_x=0.14)
-    # 鬃毛：贴在脖子的背脊上（斜着的一薄条），跟着脖子一起动。
-    _child_box("Horse_Mane", neck_pivot, (0, 0.11, 0.30), (0.045, 0.30, 0.09), root,
-               bevel=0.02, rotation_x=-0.62)
-    # 耳朵挂在头 pivot 上：头一低，耳朵跟着低。
+    _loft_tube("Horse_HeadMesh",
+               [((0, -0.13, 0.035), 0.078, 0.098),
+                ((0, -0.04, 0.020), 0.112, 0.138),
+                ((0, 0.07, -0.015), 0.106, 0.130),
+                ((0, 0.17, -0.055), 0.090, 0.104),
+                ((0, 0.25, -0.090), 0.073, 0.080),
+                ((0, 0.31, -0.108), 0.058, 0.060)],
+               root, segments=10, parent=head_pivot)
+
+    # 眼睛：两颗深色小球，位置在颊侧、额线下方——低模马有没有眼神，全靠这两球。
+    for sx, name in ((1, "Horse_Eye_L"), (-1, "Horse_Eye_R")):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=6, radius=0.034,
+                                             location=(0, 0, 0))
+        eye = bpy.context.active_object
+        eye.name = name
+        _parent_to(eye, head_pivot, (sx * 0.092, 0.025, 0.020), root)
+    # 鼻孔：口鼻末端的两个小黑点，读成"马鼻子"而不是一根管子。
+    for sx, name in ((1, "Horse_Nostril_L"), (-1, "Horse_Nostril_R")):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=5, radius=0.016,
+                                             location=(0, 0, 0))
+        nostril = bpy.context.active_object
+        nostril.name = name
+        _parent_to(nostril, head_pivot, (sx * 0.034, 0.295, -0.110), root)
+    # 耳朵：锥体（不是小方块），略外张，立在额顶。
     for sx, name in ((1, "Horse_Ear_L"), (-1, "Horse_Ear_R")):
-        _child_box(name, head_pivot, (sx * 0.06, 0.02, 0.11), (0.04, 0.05, 0.12), root,
-                   bevel=0.02, rotation_x=-0.10)
+        bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.046, radius2=0.008, depth=0.145,
+                                       location=(0, 0, 0))
+        ear = bpy.context.active_object
+        ear.name = name
+        _parent_to(ear, head_pivot, (sx * 0.055, -0.030, 0.105), root,
+                   rotation_euler=(-0.16, sx * 0.16, 0.0))
+    # 鬃毛：贴着脖子的背脊（薄楔形），从额后一直拖到肩；跟着脖子一切动。
+    _loft_tube("Horse_Mane",
+               [((0, 0.06, 0.30), 0.030, 0.055),
+                ((0, 0.14, 0.36), 0.030, 0.050),
+                ((0, 0.24, 0.40), 0.026, 0.044)],
+               root, segments=6, parent=neck_pivot)
     nodes["Horse_Head"] = head_pivot
     nodes["Horse_Neck"] = neck_pivot
 
@@ -268,8 +311,13 @@ def _build_horse(root, nodes):
                         ((0, 0, -0.20), 0.048, 0.052),
                         ((0, 0, -0.38), 0.044, 0.048)],
                        root, segments=8, parent=knee)
-            _child_box(f"{name}_Hoof", knee, (0, 0.01, -0.40), (0.11, 0.15, 0.07), root,
-                       bevel=0.02)
+            # 蹄：圆柱（前缘略长），不是方盒子——方蹄在侧面看就是"腿上加了一截木头"。
+            bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.058, depth=0.095,
+                                               location=(0, 0, 0))
+            hoof_obj = bpy.context.active_object
+            hoof_obj.name = f"{name}_Hoof"
+            hoof_obj.scale = (1.0, 1.22, 1.0)
+            _parent_to(hoof_obj, knee, (0, 0.014, -0.425), root)
             legs[name] = pivot
             nodes[name] = pivot
             nodes[f"Horse_Knee_{tag}{side}"] = knee
@@ -305,7 +353,10 @@ def build(report):
     nodes = {}
 
     # Chassis + body
-    nodes["Body"] = _box("Body", (0, 0, FLOOR_Z + BODY_H / 2), (BODY_W, BODY_L, BODY_H), root)
+    # 车身改成"壳体"：`Body` 节点是 EMPTY（App 只用它校验存在），真正的墙是几块板，
+    # 侧墙按"下沿 + 上沿 + 三段竖条"拼出两个真正的窗洞。这样从外面能看见车厢里，
+    # 而不是"实心木箱 + 外面贴一块玻璃"。
+    nodes["Body"] = _empty("Body", (0, 0, FLOOR_Z + BODY_H / 2), root, size=0.3)
     nodes["Chassis"] = _box("Chassis", (0, 0, FLOOR_Z - 0.02),
                             (BODY_W * 0.94, BODY_L * 1.02, 0.10), root, bevel=0.01)
     # Roof: a squashed box reads as a canopy from AR distance.
@@ -314,6 +365,48 @@ def build(report):
     # Driver bench
     nodes["Bench"] = _box("Bench", (0, BODY_L / 2 + 0.20, FLOOR_Z + 0.28),
                           (0.86, 0.40, 0.22), root)
+
+    # --- 车厢壳体 -------------------------------------------------------------
+    WALL_T = 0.05
+    WIN_Y = 0.60                       # 两扇侧窗沿 Y 的位置（车门居中，窗在前/后）
+    WIN_W, WIN_H = 0.36, 0.30
+    WIN_Z = FLOOR_Z + BODY_H * 0.60
+    TOP_Z = FLOOR_Z + BODY_H
+    win_lo, win_hi = WIN_Z - WIN_H / 2, WIN_Z + WIN_H / 2
+    for sx, side in ((1, "L"), (-1, "R")):
+        x = sx * (BODY_W / 2 - WALL_T / 2)
+        _box(f"WallSide_{side}_Bottom", (x, 0, (FLOOR_Z + win_lo) / 2),
+             (WALL_T, BODY_L, win_lo - FLOOR_Z), root, bevel=0.0)
+        _box(f"WallSide_{side}_Top", (x, 0, (win_hi + TOP_Z) / 2),
+             (WALL_T, BODY_L, TOP_Z - win_hi), root, bevel=0.0)
+        # 竖条夹出"后窗 /（车门洞）/ 前窗"。车门只在 -X 那一侧，所以那一侧的中段
+        # 必须留空（开门后能看见里面）；另一侧中间是一整块墙，否则车厢会被开成通洞。
+        if sx < 0:
+            spans = ((-BODY_L / 2, -(WIN_Y + WIN_W / 2)),
+                     (-(WIN_Y - WIN_W / 2), -DOOR_W / 2),
+                     (DOOR_W / 2, WIN_Y - WIN_W / 2),
+                     (WIN_Y + WIN_W / 2, BODY_L / 2))
+        else:
+            spans = ((-BODY_L / 2, -(WIN_Y + WIN_W / 2)),
+                     (-(WIN_Y - WIN_W / 2), WIN_Y - WIN_W / 2),
+                     (WIN_Y + WIN_W / 2, BODY_L / 2))
+        for index, (y0, y1) in enumerate(spans):
+            _box(f"WallSide_{side}_Strip{index}", (x, (y0 + y1) / 2, WIN_Z),
+                 (WALL_T, y1 - y0, WIN_H), root, bevel=0.0)
+    for sy, tag in ((1, "F"), (-1, "B")):
+        _box(f"WallEnd_{tag}", (0, sy * (BODY_L / 2 - WALL_T / 2), FLOOR_Z + BODY_H / 2),
+             (BODY_W - 2 * WALL_T, WALL_T, BODY_H), root, bevel=0.0)
+    _box("CabinFloor", (0, 0, FLOOR_Z + 0.02),
+         (BODY_W - 2 * WALL_T, BODY_L - 2 * WALL_T, 0.04), root, bevel=0.0)
+
+    # --- 内饰：透过窗洞能看见的东西 -----------------------------------------
+    _box("CabinSeat", (0, -0.18, FLOOR_Z + 0.34), (0.62, 0.62, 0.11), root, bevel=0.04)
+    _box("CabinSeatBase", (0, -0.18, FLOOR_Z + 0.16), (0.50, 0.52, 0.20), root, bevel=0.03)
+    _box("CabinBackrest", (0, -0.52, FLOOR_Z + 0.55), (0.60, 0.10, 0.36), root, bevel=0.04)
+    # 窗边垂帘：两块薄板挂在窗洞内侧，把"空窗洞"读成"拉开的窗帘"。
+    for sx, side in ((1, "L"), (-1, "R")):
+        _box(f"CabinCurtain_{side}", (sx * (BODY_W / 2 - WALL_T - 0.02), WIN_Y, WIN_Z),
+             (0.018, 0.12, WIN_H + 0.02), root, bevel=0.0)
 
     # Wheels (front/rear × left/right). Left is +X, matching the character rig.
     wheels = {}
@@ -335,7 +428,7 @@ def build(report):
     # occupies local (-Y, +Z) from there, so rotating `Door` about Z swings it.
     door_pivot = bpy.data.objects.new("Door", None)
     door_pivot.empty_display_size = 0.2
-    door_pivot.location = (-BODY_W / 2 - 0.03, BODY_L / 2 - 0.72, FLOOR_Z - 0.02)
+    door_pivot.location = (-BODY_W / 2 - 0.03, DOOR_W / 2, FLOOR_Z - 0.02)
     root.objects.link(door_pivot)
     door_panel = _box("DoorPanel", (0, 0, 0), (0.05, DOOR_W, DOOR_H), root, bevel=0.015)
     door_panel.parent = door_pivot
@@ -416,26 +509,20 @@ def build(report):
     blanket = _box("Horse_SaddleBlanket", (0, HORSE_Y, 1.235),
                    (0.46, 0.50, 0.025), root, bevel=0.01)
 
-    # --- 车窗：两侧各两扇 + 车门一扇 -----------------------------------------
-    # 车身是实心 box，所以"窗"是贴在侧壁外面的薄板：深色玻璃 + 金色窗框。
-    # 从 AR 距离看，够读出"这是可以坐人的车厢"，而不是一个木箱。
-    WIN_Y = 0.38          # 两扇窗沿 Y 的位置
-    WIN_W, WIN_H = 0.40, 0.30
-    WIN_Z = FLOOR_Z + BODY_H * 0.60
+    # --- 车窗：两侧各两扇真窗洞（墙已按窗洞拼装）+ 车门一扇 ----------------------------------
+    # 侧窗不再贴玻璃板：洞里是空的，能直接看见座椅和垂帘；只保留金色窗框勾边。
     for sx, side in ((1, "L"), (-1, "R")):
         for sy, pos in ((1, "F"), (-1, "B")):
-            x = sx * (BODY_W / 2 + 0.012)
-            _box(f"WindowGlass_{side}{pos}", (x, sy * WIN_Y, WIN_Z),
-                 (0.012, WIN_W, WIN_H), root, bevel=0.0)
+            x = sx * (BODY_W / 2 + 0.008)
             # 上下横框 + 左右竖框
             for dz in (1, -1):
                 _box(f"WindowFrame_{side}{pos}{'Top' if dz > 0 else 'Bottom'}",
                      (x + sx * 0.004, sy * WIN_Y, WIN_Z + dz * (WIN_H / 2 + 0.02)),
-                     (0.03, WIN_W + 0.09, 0.03), root, bevel=0.0)
+                     (0.03, WIN_W + 0.06, 0.028), root, bevel=0.0)
             for dy in (1, -1):
                 _box(f"WindowFrame_{side}{pos}{'F' if dy > 0 else 'B'}",
-                     (x + sx * 0.004, sy * WIN_Y + dy * (WIN_W / 2 + 0.02), WIN_Z),
-                     (0.03, 0.03, WIN_H + 0.09), root, bevel=0.0)
+                     (x + sx * 0.004, sy * WIN_Y + dy * (WIN_W / 2 + 0.01), WIN_Z),
+                     (0.03, 0.028, WIN_H + 0.06), root, bevel=0.0)
 
     # 车门上的小窗（挂在门 pivot 下，开门时跟着一起转）。
     door_glass = _box("WindowGlass_Door", (0, 0, 0), (0.012, 0.26, 0.26), root, bevel=0.0)
@@ -487,19 +574,49 @@ def build(report):
         glass_bsdf.inputs["Base Color"].default_value = (0.13, 0.17, 0.24, 1)
         glass_bsdf.inputs["Roughness"].default_value = 0.12
         glass_bsdf.inputs["Metallic"].default_value = 0.20
+    # 眼睛/鼻孔：近黑、低粗糙度，出一个小高光就有眼神。
+    eye = bpy.data.materials.new("HorseEye")
+    eye.use_nodes = True
+    eye_bsdf = eye.node_tree.nodes.get("Principled BSDF")
+    if eye_bsdf is not None:
+        eye_bsdf.inputs["Base Color"].default_value = (0.04, 0.035, 0.04, 1)
+        eye_bsdf.inputs["Roughness"].default_value = 0.22
+    # 座椅绒布：暗红丝绒，透过窗洞看进去是"里面有人坐的地方"。
+    upholstery = bpy.data.materials.new("CarriageUpholstery")
+    upholstery.use_nodes = True
+    upholstery_bsdf = upholstery.node_tree.nodes.get("Principled BSDF")
+    if upholstery_bsdf is not None:
+        upholstery_bsdf.inputs["Base Color"].default_value = (0.38, 0.09, 0.15, 1)
+        upholstery_bsdf.inputs["Roughness"].default_value = 0.82
+    # 灯笼：自发光暖光。AR 里没有真实光源，只能让灯笼自己"亮"。
+    lantern_mat = bpy.data.materials.new("CarriageLantern")
+    lantern_mat.use_nodes = True
+    lantern_bsdf = lantern_mat.node_tree.nodes.get("Principled BSDF")
+    if lantern_bsdf is not None:
+        lantern_bsdf.inputs["Base Color"].default_value = (1.0, 0.72, 0.36, 1)
+        lantern_bsdf.inputs["Roughness"].default_value = 0.30
+        for key, value in (("Emission Color", (1.0, 0.70, 0.34, 1)), ("Emission Strength", 4.0)):
+            if key in lantern_bsdf.inputs:
+                lantern_bsdf.inputs[key].default_value = value
     for obj in root.objects:
         if obj.type != "MESH":
             continue
         if "Hoof" in obj.name:
             obj.data.materials.append(hoof)
+        elif obj.name.startswith(("Horse_Eye", "Horse_Nostril")):
+            obj.data.materials.append(eye)
         elif obj.name.startswith("WindowGlass_"):
             obj.data.materials.append(glass)
+        elif obj.name.startswith(("CabinSeat", "CabinBackrest")):
+            obj.data.materials.append(upholstery)
+        elif obj.name.startswith("Lantern_"):
+            obj.data.materials.append(lantern_mat)
         elif obj.name.startswith("Horse_"):
             obj.data.materials.append(hair if ("Mane" in obj.name or "Tail" in obj.name or "SaddleBlanket" in obj.name) else coat)
-        elif obj.name.startswith(("Trim_", "TrimSide_", "Pillar_", "DoorHandle", "WindowFrame_")):
+        elif obj.name.startswith(("Trim_", "TrimSide_", "Pillar_", "DoorHandle", "WindowFrame_", "CabinCurtain_")):
             obj.data.materials.append(gold)
         else:
-            # 轮辐、车辕拉杆这类"结构件"跟车身同色。
+            # 墙体、地板、轮辐、车辕拉杆这类"结构件"跟车身同色。
             obj.data.materials.append(material)
 
     meshes = [o for o in root.objects if o.type == "MESH"]
@@ -542,6 +659,27 @@ def build(report):
                      for k, v in nodes.items() if k.startswith("Horse_Knee_")),
                  severity="error")
     report.metric("horse", horse_spec)
+    # 轮次 18 的三条硬检查：车身必须是壳体（否则"窗洞"是假的）、窗洞要真的空、
+    # 马必须有眼睛，否则又退回"方块头"。
+    report.check("body_is_shell",
+                 getattr(nodes.get("Body"), "type", None) == "EMPTY"
+                 and sum(1 for o in root.objects if o.name.startswith("WallSide_")) == 12,
+                 severity="error")
+    report.check("cabin_window_openings",
+                 sum(1 for o in root.objects if o.name.startswith("WindowFrame_")) == 17
+                 and not any(o.name.startswith("WindowGlass_L")
+                             or o.name.startswith("WindowGlass_R") for o in root.objects),
+                 severity="error")
+    report.check("cabin_has_interior",
+                 {"CabinSeat", "CabinBackrest", "CabinFloor"} <= {o.name for o in root.objects},
+                 severity="error")
+    report.check("horse_has_eyes",
+                 {o.name for o in root.objects} >= {"Horse_Eye_L", "Horse_Eye_R"},
+                 severity="error")
+    report.check("hooves_are_round",
+                 all(len(o.data.vertices) >= 24
+                     for o in root.objects if o.name.endswith("_Hoof")),
+                 severity="error")
     report.check("low_poly", triangles < 12000, {"triangles": triangles}, severity="warn")
 
     # Frame range is irrelevant for a static asset; keep a 1-frame scene so the
