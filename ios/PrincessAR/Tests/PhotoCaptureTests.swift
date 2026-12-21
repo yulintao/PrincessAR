@@ -19,6 +19,7 @@ private final class FakePhotoSaver: PhotoLibrarySaving {
     }
 }
 
+@MainActor
 final class PhotoCaptureTests: XCTestCase {
 
     private func makeViewModel() -> (PrincessARViewModel, FakePhotoSaver) {
@@ -82,5 +83,4 @@ final class PhotoCaptureTests: XCTestCase {
         viewModel.showToast("第一条")
         viewModel.showToast("第二条")
         XCTAssertEqual(viewModel.toast, "第二条")
-    }
-}
+    }}
