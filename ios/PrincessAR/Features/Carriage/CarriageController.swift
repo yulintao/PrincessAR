@@ -86,6 +86,8 @@ public final class CarriageController {
     private var horseBodyBase: SIMD3<Float>?
     /// 世界向上方向落在 `Horse_Body` 父节点本地空间后的向量（装载时算一次）。
     private var horseBodyUpLocal = SIMD3<Float>(0, 1, 0)
+    /// `Horse_Body` 的静止朝向。俯仰是"静止朝向 × 俯仰角"，不能逐帧相乘。
+    private var horseBodyBaseOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
     public let bundle: Bundle
     public let geometry: CarriageGeometry
 
@@ -117,6 +119,7 @@ public final class CarriageController {
         // 自己按真实层级换算，别手写四元数去猜哪个轴是上。
         horseBodyUpLocal = body?.parent?.convert(direction: SIMD3<Float>(0, 1, 0), from: nil)
             ?? SIMD3<Float>(0, 1, 0)
+        horseBodyBaseOrientation = body?.orientation ?? simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
         return entity
     }
 
@@ -124,6 +127,7 @@ public final class CarriageController {
         root?.removeFromParent()
         root = nil
         horseBodyBase = nil
+        horseBodyBaseOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
     }
 
     /// 应用一帧姿态。`origin` 是停车点在父坐标系里的位置。
@@ -205,6 +209,10 @@ public final class CarriageController {
             // 资源里 Blender Z-up → RealityKit Y-up 的轴转换可能落在 root 的子层，
             // 手写"本地 +Y 就是向上"会让马沿水平方向漂（实测跑偏过）。
             body.position = base + horseBodyUpLocal * horse.bodyLift
+            // 俯仰：静止朝向 × 绕车身横轴（本地 X）的俯仰角。负角 = 前低后高。
+            // 先乘 base 再乘俯仰，所以反复应用也只会回到 base 再加同一个角。
+            body.orientation = horseBodyBaseOrientation
+                * simd_quatf(angle: horse.bodyPitch, axis: SIMD3<Float>(1, 0, 0))
         }
         // 尾巴住在 Z 轴上：绕 Z 摆才能左右甩，而不是前后抬。
         if let tail = root.findEntity(named: CarriageNode.horseTail.rawValue) {

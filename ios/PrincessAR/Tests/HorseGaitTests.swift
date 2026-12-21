@@ -197,6 +197,39 @@ final class HorseGaitTests: XCTestCase {
         XCTAssertGreaterThan(abs(half), 0.2 * abs(full), "但不能完全没有")
     }
 
+    func testBodyPitchLeansForwardWithSpeedAndNeverLifts() {
+        // 拉车时整段躯干前低后高：满速时俯仰角 = −最大幅度（叠加摆动后最多 −1.25 倍），
+        // 永远为负（不会"仰头"），静止时归零。
+        XCTAssertEqual(HorseGait.pose(distance: 0, speed: 0, geometry: geometry).bodyPitch, 0)
+        var minimum: Float = 0
+        for step in 0...40 {
+            let distance = geometry.strideLength * Float(step) / 40
+            let pose = HorseGait.pose(distance: distance, speed: geometry.nominalSpeed,
+                                      geometry: geometry)
+            XCTAssertLessThanOrEqual(pose.bodyPitch, 1e-6, "俯仰只能低头，不能仰头")
+            minimum = min(minimum, pose.bodyPitch)
+        }
+        XCTAssertGreaterThanOrEqual(minimum,
+                                    -geometry.bodyPitchAmplitude * (1 + geometry.bodyPitchBobFactor) - 1e-5,
+                                    "低头幅度不能超过幅度 × (1 + 摆动系数)")
+        // 半个步幅处 sin(p) = 0，只剩速度那部分低头。
+        let half = HorseGait.pose(distance: geometry.strideLength / 2,
+                                  speed: geometry.nominalSpeed, geometry: geometry)
+        XCTAssertEqual(half.bodyPitch, -geometry.bodyPitchAmplitude, accuracy: 1e-4)
+    }
+
+    func testBodyPitchShrinksWithSpeed() {
+        // 走慢时不该像全速那样使劲低头。
+        let quarterDistance = geometry.strideLength / 4
+        let full = HorseGait.pose(distance: quarterDistance, speed: geometry.nominalSpeed,
+                                  geometry: geometry).bodyPitch
+        let trotHalf = geometry.walkTrotSpeed + (geometry.nominalSpeed - geometry.walkTrotSpeed) / 2
+        let half = HorseGait.pose(distance: quarterDistance, speed: trotHalf,
+                                  geometry: geometry).bodyPitch
+        XCTAssertLessThan(abs(half), abs(full) + 1e-5, "慢下来低头要更少")
+        XCTAssertGreaterThan(abs(half), 0.2 * abs(full), "但仍要看得见")
+    }
+
     func testSmootherApproachesTargetMonotonically() {
         // 加速段：每帧都往上走、绝不越过目标，1 秒后基本贴住目标速度。
         var smoother = HorseSpeedSmoother(tau: 0.35)

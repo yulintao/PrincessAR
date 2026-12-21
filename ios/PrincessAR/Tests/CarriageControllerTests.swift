@@ -161,6 +161,40 @@ final class CarriageControllerTests: XCTestCase {
                        "停稳后要回到静止高度")
     }
 
+    func testHorseBodyPitchesWithoutStackingOrMovingTheLegs() throws {
+        // 俯仰写 `Horse_Body` 的朝向：静止朝向 × 绕车身横轴的角。
+        // 关键三点：角度不叠加、轴是水平的、腿不跟着转。
+        let controller = try loadOrSkip()
+        let root = try XCTUnwrap(controller.root)
+        let body = try XCTUnwrap(root.findEntity(named: CarriageNode.horseBody.rawValue))
+        let leg = try XCTUnwrap(root.findEntity(named: CarriageNode.horseLegFrontLeft.rawValue))
+        let base = body.orientation(relativeTo: nil)
+
+        func pose(_ pitch: Float) -> HorsePose {
+            HorsePose(legFrontLeft: 0, legFrontRight: 0,
+                      legRearLeft: 0, legRearRight: 0,
+                      kneeFrontLeft: 0, kneeFrontRight: 0,
+                      kneeRearLeft: 0, kneeRearRight: 0,
+                      neck: 0, head: 0,
+                      hoofFrontLeft: 0, hoofFrontRight: 0,
+                      hoofRearLeft: 0, hoofRearRight: 0,
+                      tail: 0, bodyLift: 0, bodyPitch: pitch)
+        }
+
+        for _ in 0..<3 {
+            controller.apply(.rest, horse: pose(-0.06))
+        }
+        let rel = body.orientation(relativeTo: nil) * base.inverse
+        XCTAssertEqual(abs(rel.angle), 0.06, accuracy: 1e-4, "俯仰角不能被反复应用叠成 3 倍")
+        XCTAssertEqual(abs(rel.axis.y), 0, accuracy: 1e-3, "俯仰轴必须是水平的（车身横轴）")
+        XCTAssertEqual(abs(leg.orientation(relativeTo: nil).angle), 0, accuracy: 1e-4,
+                       "腿不能跟着马身转")
+
+        controller.apply(.rest)
+        XCTAssertEqual(abs((body.orientation(relativeTo: nil) * base.inverse).angle), 0,
+                       accuracy: 1e-4, "停稳后要回到静止朝向")
+    }
+
     func testEveryHoofMeshExists() throws {
         // 蹄没有自己的契约节点（它是膝下的网格），所以这里按实体名逐个确认，
         // 免得哪天改了导出脚本、App 的找平动画静默失效。
