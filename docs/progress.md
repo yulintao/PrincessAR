@@ -1365,3 +1365,51 @@ X 旋转后，尾梢最低点 z 从 0.5639 升到 0.5775，即**正角 = 抬高*
 下一步（轮次 29）：加 `PrincessARUITests`（XCUITest），真去点「知道了」、点「开始」，
 在交互之后截屏，并把 `xcresult` 里的 attachment 导出成 artifact。
 到那时"截图"才覆盖得到 AR 视图（模拟器上仍是占位/兜底视图，但至少是交互后的那一态）。
+
+## 轮次 29：XCUITest 真的去点，然后截图（distinct frames = 4 / 6）
+
+- 目标：上一轮暴露了"三张截图字节完全相同"，证明不了任何交互。这一轮补 XCUITest。
+- 新增 target `PrincessAR-UITests`（`type: bundle.ui-testing`，`TEST_TARGET_NAME: PrincessAR`），
+  测试文件 `ios/PrincessAR/UITests/OnboardingScreenshotTests.swift`，只干一件事：
+  **真的点，然后截**。
+  1. `launch()` → 截 `ui-01-launch`；
+  2. 点 label 含「知道了」的按钮（找不到就把当时所有按钮 label 打出来）；
+  3. 点「开始」，等 2 s → 截 `ui-02-after-dismiss`，断言按钮数 ≥ 3；
+  4. 点「重置」→ 截 `ui-03-after-reset`，最后断言 `app.state == .runningForeground`。
+- CI 侧新增一步 `UI test — tap the fallback UI and capture the result`：
+  `xcodebuild test -only-testing:PrincessAR-UITests -resultBundlePath ui.xcresult`，
+  然后 `xcrun xcresulttool export attachments` 导出附件，再按 `manifest.json` 里的
+  `suggestedHumanReadableName` 重命名成 `ui-0x-xxx.png`。
+- 校验判据加第四条：**整批截图的 sha 去重后必须 ≥ 2 种**，"截三次同一帧"直接判失败。
+
+### 实测（run 50807253191，提交 `9c840cd`，整条流水线 8m31s 全绿）
+
+```
+screenshots/01-launch.png:              1206x2622 unique=4760 sha=3525729fc70e
+screenshots/02-settled.png:             1206x2622 unique=4760 sha=3525729fc70e
+screenshots/03-relaunch.png:            1206x2622 unique=4760 sha=3525729fc70e
+screenshots-ui/ui-01-launch.png:        1206x2622 unique=4754 sha=746f8f22ad26
+screenshots-ui/ui-02-after-dismiss.png: 1206x2622 unique=1555 sha=f9102a5eec73
+screenshots-ui/ui-03-after-reset.png:   1206x2622 unique=1592 sha=9f0c527929af
+distinct frames = 4 / 6
+```
+
+三张 UI 帧分别是三个真实状态：
+
+- `ui-01`：兜底弹窗 + 引导浮层都在（和 simctl 那三张同类画面）。
+- `ui-02`：**弹窗和引导都被点掉了**，只剩黑 AR 画布 + toast「AR 出了点问题」+ HUD 四键
+  （重置 / 音乐 / 合影 / 舞蹈）。unique 从 4760 掉到 1555，这就是"浮层真的消失"的量化证据。
+- `ui-03`：**点过「重置」之后**，toast 变成「点击地面放置公主」，状态机真的回退到放置态。
+
+### 一次红（已修）
+
+`-only-testing:PrincessAR-UITests` 报
+`Tests in the target "PrincessAR-UITests" can't be run because it isn't a member of the specified test plan or scheme`
+——UI test target 必须写进 scheme 的 test action；同时单测那一步补上
+`-only-testing:PrincessAR-Tests`，不然会顺带把 UI 测试也跑一遍。
+
+### 仍然不算完整
+
+- 模拟器没有相机，点掉弹窗后进的是**黑画布**，所以"AR 视图里公主有没有出现"依然零证据。
+- 交互只覆盖"关弹窗 / 点开始 / 点重置"三个动作；放置公主、点击跳舞、合影存相册、音乐开关都还没被 UI 测试点过。
+- 真机 AR 验收（平面检测、0.6 比例、漂移、手势、入场观感、HUD 遮挡、音频淡变、相册写入）一条都没做。

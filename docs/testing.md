@@ -130,8 +130,43 @@ Windows 没有 Xcode，所以 iOS 侧的编译与 XCTest 全部在 GitHub Action
 **必须说清的两点**：
 
 - 截图里 AR 相机流是黑的，这**是正常的**（模拟器没有摄像头）。因此"用平均亮度/方差判断是不是平图"是错误判据，会把真实画面误杀；现行判据只保留三条硬事实：尺寸像手机、唯一颜色数 ≥ 40、存在亮点像素（亮度 ≥ 80）。另外 runner 的 Homebrew Python 是 PEP 668 externally-managed，`pip install` 会被拒，所以校验脚本跑在一次性 venv 里。
-- 三张图**字节完全相同**（同一个 SHA-256）。原因是兜底 UI 本身是静态的、状态栏又被钉成 9:41，3 s / 8 s / 冷启动三次截到的就是同一帧。这说明"截图流水线能跑、画面对"，但**证明不了交互态**；要证明"点掉弹窗后能进 AR 视图 / 放置公主 / 跳舞"，需要 XCUITest 真去点按钮再截（下一轮）。
-- 这三张图只能证明"兜底 UI 能显示"，**不能**当作 AR 验收：平面检测、0.6 比例、漂移、手势、入场观感、音频、相册写入仍全部只有模拟器/断言证据，真机清单第 5 节一条都没被替代。
+- 三张图**字节完全相同**（同一个 SHA-256）。原因是兜底 UI 本身是静态的、状态栏又被钉成 9:41，3 s / 8 s / 冷启动三次截到的就是同一帧。这说明"截图流水线能跑、画面对"，但**证明不了交互态**——所以下面加了 XCUITest。
+- 这条流水线只能证明"兜底 UI 能显示"，**不能**当作 AR 验收：平面检测、0.6 比例、漂移、手势、入场观感、音频、相册写入仍全部只有模拟器/断言证据，真机清单第 5 节一条都没被替代。
+
+### 8.0.1 XCUITest：真的点一下再截图（run 50807253191 绿，8m31s）
+
+`ios/PrincessAR/UITests/OnboardingScreenshotTests.swift`（target `PrincessAR-UITests`，`bundle.ui-testing`）：
+
+1. `app.launch()` → 截 `ui-01-launch`（弹窗还在）。
+2. 找到 label 含「知道了」的按钮并 `tap()`（找不到时把当时所有按钮 label 打出来，区分"没弹窗"和"没找到"）。
+3. 找到含「开始」的按钮并点掉，等 2 s 让动画收敛 → 截 `ui-02-after-dismiss`；断言此刻按钮数 ≥ 3（"能交互"不能是空话）。
+4. 点「重置」→ 截 `ui-03-after-reset`；最后断言 `app.state == .runningForeground`（点完没崩）。
+
+CI 侧：`xcodebuild test -only-testing:PrincessAR-UITests -resultBundlePath ui.xcresult`，再用
+`xcrun xcresulttool export attachments --path ui.xcresult --output-path screenshots-ui` 把附件导成 PNG，
+并按 attachment 名字重命名（`manifest.json` 里的 `suggestedHumanReadableName`）。
+
+**实测（run 50807253191，提交 `9c840cd`）**：整条流水线 8m31s 全绿，`distinct frames = 4 / 6`。
+
+| 图 | 尺寸 | unique | sha 前缀 | 画面上是什么 |
+| --- | --- | --- | --- | --- |
+| `screenshots/01..03` | 1206×2622 | 4760 | `3525729fc70e`（三张同一帧） | 启动即兜底：引导浮层 + `AR 暂时不可用 / unsupportedDevice` |
+| `screenshots-ui/ui-01-launch.png` | 1206×2622 | 4754 | `746f8f22ad26` | 同上（XCUITest 视角，状态栏略不同） |
+| `screenshots-ui/ui-02-after-dismiss.png` | 1206×2622 | 1555 | `f9102a5eec73` | **弹窗与引导都点掉了**：只剩黑 AR 画布 + toast「AR 出了点问题」+ HUD 四键（重置/音乐/合影/舞蹈） |
+| `screenshots-ui/ui-03-after-reset.png` | 1206×2622 | 1592 | `9f0c527929af` | **点过「重置」之后**：toast 变成「点击地面放置公主」，说明状态机真的回退到放置态 |
+
+这张表的意义：unique 从 4760 掉到 1555，是"浮层真的消失了"的量化证据；三张 UI 帧 sha 全不同，
+证明是三个不同状态，而不是同一帧拷三份。
+
+**新加的判据**：整批截图里出现过的 sha 必须 ≥ 2 种，否则直接判失败——"截了三次全是同一帧"不算验证。
+
+**仍然不能证明**：点掉弹窗之后进的是黑画布（模拟器没有相机），所以"AR 视图里公主有没有出现"
+依旧完全没有证据；真机清单第 5 节一条都没被替代。
+
+**踩过的坑**：`-only-testing:PrincessAR-UITests` 报
+`Tests in the target "PrincessAR-UITests" can't be run because it isn't a member of the specified test plan or scheme`
+——UI test target 必须写进 scheme 的 test action；同时单测那一步要显式
+`-only-testing:PrincessAR-Tests`，否则会顺带把 UI 测试也跑一遍。
 
 ### 8.1 独立动作 USDZ 的 RealityKit 实测（四次 CI 才定案）
 
