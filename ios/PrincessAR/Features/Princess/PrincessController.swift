@@ -67,6 +67,21 @@ public final class PrincessController {
         }
     }
 
+    /// 后台解码版本的装载。10.7 MB / 772 关节的 USDZ 在主线程同步解码会把界面卡住十几秒
+    /// （模拟器上尤其明显：点什么都"没反应"）。预览舞台走这条。
+    public func loadModelAsync(bundle: Bundle = .main) async throws -> Entity {
+        do {
+            let loaded = try await Entity.loadAsync(named: modelName, in: bundle)
+            loaded.name = "princess"
+            entity = loaded
+            animator.entity = loaded
+            baseScale = loaded.transform.scale
+            return loaded
+        } catch {
+            throw ModelError.modelMissing(modelName)
+        }
+    }
+
     public func unloadModel() {
         animationManager.stopAnimation()
         entity?.removeFromParent()

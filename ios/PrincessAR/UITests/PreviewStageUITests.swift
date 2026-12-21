@@ -27,19 +27,28 @@ final class PreviewStageUITests: XCTestCase {
             .firstMatch
         XCTAssertTrue(badge.waitForExistence(timeout: 8), "没有出现「预览模式」标识")
 
+        // 先留一张"舞台刚立起来"的证据：就算后面待机断言失败，也有图可看。
+        Thread.sleep(forTimeInterval: 3)
+        capture(name: "ui-09-preview-stage", note: "预览舞台刚搭好（模型可能还在解码）")
+
         // 2) 状态机必须走到待机态。这一步等于断言：USDZ 装载 + 舞台落位都成功。
         //    10.76 MB 的模型在模拟器上冷启动要几秒，给足 40 s。
         let idle = app.staticTexts
             .matching(NSPredicate(format: "label CONTAINS %@", "待机"))
             .firstMatch
-        XCTAssertTrue(idle.waitForExistence(timeout: 40),
-                      "预览舞台没进入待机态，状态栏停在：\(statusLabel(app))")
+        let reached = idle.waitForExistence(timeout: 40)
+        if !reached {
+            print("static texts = \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
+            Thread.sleep(forTimeInterval: 1)
+            capture(name: "ui-10-preview-stuck", note: "等了 40 s 还没到待机态")
+        }
+        XCTAssertTrue(reached, "预览舞台没进入待机态，状态栏停在：\(statusLabel(app))")
 
         // 3) 不该再弹「AR 暂时不可用」——预览路径不是错误路径。
         XCTAssertFalse(app.alerts.count > 0, "预览模式下不该弹 AR 错误框")
 
         Thread.sleep(forTimeInterval: 1.5)
-        capture(name: "ui-09-preview-princess", note: "预览舞台上的公主（非 AR）")
+        capture(name: "ui-11-preview-princess", note: "预览舞台上的公主（非 AR）")
     }
 
     private func statusLabel(_ app: XCUIApplication) -> String {

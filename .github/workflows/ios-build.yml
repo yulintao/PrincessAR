@@ -139,7 +139,6 @@ jobs:
             -retry-tests-on-failure \
             -test-repetition-relaunch-enabled YES \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee xcodebuild-uitest.log || true
-          grep -q "TEST SUCCEEDED" xcodebuild-uitest.log
           xcrun xcresulttool export attachments --path ui.xcresult --output-path screenshots-ui || true
           ls -l screenshots-ui
           # manifest 里的附件名是我们设的 ui-01-launch / ui-02-after-dismiss ...，
@@ -162,6 +161,9 @@ jobs:
                       shutil.move(src, dst)
                   print("->", dst)
           PY
+          # 断言放在最后：测试失败也先把 xcresult 里的截图导出来，
+          # 否则失败的那一轮我们手里一张图都没有，没法判断是"断言错"还是"画面错"。
+          grep -q "TEST SUCCEEDED" xcodebuild-uitest.log
 
       # 截图不能只是"文件存在"：全黑/全白/纯色说明界面根本没画出来。
       # 注意：AR 相机流在模拟器里本来就是黑的（没有摄像头），所以真实画面就是
