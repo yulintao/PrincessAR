@@ -82,6 +82,76 @@ jobs:
           path: PrincessAR-simulator.zip
           if-no-files-found: warn
 
+      # 模拟器里真的把 App 跑起来并截图：CI 绿只证明逻辑对，"能启动、界面画出来了"
+      # 必须有一张真的画面才算数。截图会作为 artifact 上传，供人工核对。
+      - name: Launch in simulator and capture screenshots
+        if: always()
+        run: |
+          UDID="${{ steps.sim.outputs.udid }}"
+          APP=build/Build/Products/Debug-iphonesimulator/PrincessAR.app
+          mkdir -p screenshots
+          if [ ! -d "$APP" ]; then echo "no app bundle, skip launch"; exit 0; fi
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b || true
+          # 状态栏固定成 9:41 / 满电，截图才稳定可比对。
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged \
+            --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
+          xcrun simctl install "$UDID" "$APP"
+          set +e
+          xcrun simctl launch "$UDID" com.princessar.app > launch.txt 2>&1
+          echo "launch exit=$?"
+          cat launch.txt
+          sleep 3
+          xcrun simctl io "$UDID" screenshot screenshots/01-launch.png
+          sleep 5
+          xcrun simctl io "$UDID" screenshot screenshots/02-settled.png
+          # 再冷启动一次，抓"刚起来那一帧"，避免只截到同一种画面。
+          xcrun simctl terminate "$UDID" com.princessar.app || true
+          sleep 1
+          xcrun simctl launch "$UDID" com.princessar.app || true
+          sleep 6
+          xcrun simctl io "$UDID" screenshot screenshots/03-relaunch.png
+          ls -l screenshots
+
+      # 截图不能只是"文件存在"：全黑/全白/纯色说明界面根本没画出来。
+      # 这里统计唯一颜色数与亮度分布，把"假绿"挡掉。
+      - name: Verify the screenshots are real frames
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, sys
+          from PIL import Image
+          failures = []
+          for path in sorted(glob.glob("screenshots/*.png")):
+              im = Image.open(path).convert("RGB")
+              w, h = im.size
+              colors = im.getcolors(maxcolors=1 << 24) or []
+              unique = len(colors)
+              # 纯色画面 unique 会很小（个位数）；真实 UI 至少几十种。
+              if unique < 40:
+                  failures.append(f"{path}: only {unique} unique colours (blank screen?)")
+              # 亮度要有层次：标准差过小 = 一片灰。
+              small = im.resize((64, 64))
+              vals = [0.299*p[0] + 0.587*p[1] + 0.114*p[2] for p in small.getdata()]
+              mean = sum(vals) / len(vals)
+              var = sum((v - mean) ** 2 for v in vals) / len(vals)
+              print(f"{path}: {w}x{h} unique={unique} mean={mean:.1f} sd={var ** 0.5:.1f}")
+              if var ** 0.5 < 3:
+                  failures.append(f"{path}: flat image (sd={var ** 0.5:.1f})")
+          if failures:
+              print("\n".join(failures))
+              sys.exit(1)
+          print("screenshots look like real frames")
+          PY
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: princessar-screenshots
+          path: screenshots/*.png
+          if-no-files-found: warn
+
       - name: Note on acceptance scope
         run: |
           echo "Simulator tests verify the state machine, gesture arbitration, animation bookkeeping and audio control."
