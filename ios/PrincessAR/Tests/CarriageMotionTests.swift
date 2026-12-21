@@ -100,6 +100,8 @@ final class CarriageMotionTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(x, last, "下车位移必须单调向站位靠拢")
             last = x
         }
+    }
+
     func testSuspensionIsStillWhenParkedAndBobsOnlyDownwards() {
         // 停稳：速度 0 → 车厢既不沉也不晃。这条最要紧——相位取自车轮转角，
         // 若把"增益"也算进相位，车停住时车厢会卡在"半沉"的姿势上。

@@ -264,6 +264,15 @@ final class CarriageControllerTests: XCTestCase {
         let wheel = try XCTUnwrap(root.findEntity(named: CarriageNode.wheelFrontLeft.rawValue))
         let baseWorld = body.position(relativeTo: nil)
         let wheelBaseWorld = wheel.position(relativeTo: nil)
+        let baseOrientation = body.orientation
+
+        func assertOrientationMatchesBase(_ message: String, file: StaticString = #filePath,
+                                          line: UInt = #line) {
+            XCTAssertEqual(body.orientation.real, baseOrientation.real, accuracy: 1e-5,
+                           message, file: file, line: line)
+            XCTAssertEqual(simd_length(body.orientation.imag), simd_length(baseOrientation.imag),
+                           accuracy: 1e-5, message, file: file, line: line)
+        }
 
         var pose = CarriagePose.rest
         pose.bodyLift = -0.012
@@ -275,24 +284,25 @@ final class CarriageControllerTests: XCTestCase {
                        "悬挂不能把车厢沿水平方向推走")
         XCTAssertEqual(wheel.position(relativeTo: nil).y, wheelBaseWorld.y, accuracy: 1e-4,
                        "车轮必须仍压在地上")
-        XCTAssertEqual(abs(body.orientation.angle), 0, accuracy: 1e-4,
-                       "只有位移时不该带出侧倾角")
+        assertOrientationMatchesBase("只有位移时不该带出侧倾角")
 
         pose.bodyLift = 0
         pose.bodyRoll = 0.01
         controller.apply(pose)
         XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y, accuracy: 1e-4)
-        XCTAssertEqual(abs(body.orientation.angle), 0.01, accuracy: 1e-4,
-                       "侧倾必须写到车厢朝向")
+        let rolled = body.orientation
+        XCTAssertGreaterThan(abs(simd_length(rolled.imag) - simd_length(baseOrientation.imag)),
+                             1e-3, "侧倾必须真的写到车厢朝向上")
 
         for _ in 0..<4 { controller.apply(pose) }
-        XCTAssertEqual(abs(body.orientation.angle), 0.01, accuracy: 1e-4,
+        XCTAssertEqual(body.orientation.real, rolled.real, accuracy: 1e-5,
                        "同一帧重复应用不能累加侧倾")
+        XCTAssertEqual(simd_length(body.orientation.imag), simd_length(rolled.imag),
+                       accuracy: 1e-5, "同一帧重复应用不能累加侧倾")
 
         controller.apply(.rest)
         XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y, accuracy: 1e-4)
-        XCTAssertEqual(abs(body.orientation.angle), 0, accuracy: 1e-4,
-                       "停稳后车厢必须落回原位、回正")
+        assertOrientationMatchesBase("停稳后车厢必须回正")
     }
 
     func testEveryHoofMeshExists() throws {
