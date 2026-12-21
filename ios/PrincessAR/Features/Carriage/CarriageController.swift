@@ -34,6 +34,9 @@ public enum CarriageNode: String, CaseIterable {
     case horseKneeRearLeft = "Horse_Knee_RL"
     case horseKneeRearRight = "Horse_Knee_RR"
     case horseTail = "Horse_Tail"
+    // 马身：整匹马的躯干 pivot（make_carriage.py 里是 EMPTY，躯干/脖子/头/尾/鞍毯
+    // 都挂在它下面）。写它的 Y 位移就是"马身上下起伏"，四条腿留在原地踩地。
+    case horseBody = "Horse_Body"
 
     /// 会滚动的节点：绕本地 X 轴旋转。
     public var spins: Bool {
@@ -78,6 +81,9 @@ public enum HorseLeg: String, CaseIterable {
 public final class CarriageController {
 
     public private(set) var root: Entity?
+    /// Horse_Body 的静止本地位置：起伏是"静止位置 + 位移"，不能累加，
+    /// 否则每帧都叠一点，马身会飞走。
+    private var horseBodyBase: SIMD3<Float>?
     public let bundle: Bundle
     public let geometry: CarriageGeometry
 
@@ -101,12 +107,14 @@ public final class CarriageController {
             throw CarriageError.nodesMissing(names: missing.map(\.rawValue))
         }
         root = entity
+        horseBodyBase = entity.findEntity(named: CarriageNode.horseBody.rawValue)?.position
         return entity
     }
 
     public func unload() {
         root?.removeFromParent()
         root = nil
+        horseBodyBase = nil
     }
 
     /// 应用一帧姿态。`origin` 是停车点在父坐标系里的位置。
@@ -179,6 +187,12 @@ public final class CarriageController {
         for leg in HorseLeg.allCases {
             guard let hoof = root.findEntity(named: Self.hoofEntityName(leg)) else { continue }
             hoof.orientation = simd_quatf(angle: hoofAngle(leg), axis: xAxis)
+        }
+        // 马身上下起伏：只动 Horse_Body 这一个 pivot，它下面的躯干、脖子、头、
+        // 尾巴、鞍毯全部跟着走；四条腿是 root 的孩子，仍踩在地上。
+        if let body = root.findEntity(named: CarriageNode.horseBody.rawValue),
+           let base = horseBodyBase {
+            body.position = base + SIMD3<Float>(0, horse.bodyLift, 0)
         }
         // 尾巴住在 Z 轴上：绕 Z 摆才能左右甩，而不是前后抬。
         if let tail = root.findEntity(named: CarriageNode.horseTail.rawValue) {

@@ -216,23 +216,28 @@ def _build_horse(root, nodes):
     from mathutils import Matrix
 
     # `Horse_Body` 是契约节点（EMPTY），真正的躯体是它下面的放样网格。
-    nodes["Horse_Body"] = _empty("Horse_Body", (0, HORSE_Y, HORSE_BODY_Z), root)
-    # 躯体沿脊柱放样一根椭圆管（尾 → 尻 → 腹 → 胸 → 肩），所以侧面是连续曲线，
-    # 而不是三段 bevel 方块拼出来的"箱子马"。网格直接放在世界坐标（不挂到
-    # 有位移的父节点上），否则顶点会被父节点的位置再平移一次。
+    # 轮次 21：躯体/脖子/头/尾巴/鞍毯全部挂到 `Horse_Body` 下，App 才能用一个
+    # 节点让"马身"整体上下起伏；四条腿仍留在 root（蹄要踩在地上，不能跟着弹）。
+    body_pivot = _empty("Horse_Body", (0, HORSE_Y, HORSE_BODY_Z), root)
+    nodes["Horse_Body"] = body_pivot
+    # 放样网格用**父节点本地坐标**（y/z 都减去 pivot 的位置），否则会被父节点
+    # 再平移一次——这是轮次 15 踩过的坑（整匹马飞到车厢上方）。
     _loft_tube("Horse_BodyMesh",
-               [((0, HORSE_Y - 0.52, 1.02), 0.10, 0.12),
-                ((0, HORSE_Y - 0.40, 1.01), 0.19, 0.22),
-                ((0, HORSE_Y - 0.12, 0.99), 0.21, 0.24),
-                ((0, HORSE_Y + 0.18, 0.98), 0.20, 0.23),
-                ((0, HORSE_Y + 0.42, 1.00), 0.19, 0.23),
-                ((0, HORSE_Y + 0.55, 1.05), 0.15, 0.19)],
-               root, segments=12)
+               [((0, -0.52, -0.08), 0.10, 0.12),
+                ((0, -0.40, -0.09), 0.19, 0.22),
+                ((0, -0.12, -0.11), 0.21, 0.24),
+                ((0, 0.18, -0.12), 0.20, 0.23),
+                ((0, 0.42, -0.10), 0.19, 0.23),
+                ((0, 0.55, -0.05), 0.15, 0.19)],
+               root, segments=12, parent=body_pivot)
 
     # Neck + head：脖子也走放样（3D 脊线拱起、变细），整根挂在 `Horse_Neck` pivot 下，
     # 所以脖子绕 X 一转，头会跟着走（不是"脖子转、头留在原地"）。
     # 环坐标是 pivot 的本地坐标：先向上、再向前，就是一条马脖子的弧。
     neck_pivot = _empty("Horse_Neck", (0, HORSE_Y + 0.46, 1.02), root)
+    neck_pivot.parent = body_pivot
+    neck_pivot.matrix_parent_inverse = Matrix.Identity(4)
+    neck_pivot.location = (0.0, 0.46, 1.02 - HORSE_BODY_Z)
     _loft_tube("Horse_NeckMesh",
                [((0, -0.02, 0.00), 0.15, 0.17),
                 ((0, 0.02, 0.14), 0.14, 0.15),
@@ -322,8 +327,12 @@ def _build_horse(root, nodes):
             nodes[name] = pivot
             nodes[f"Horse_Knee_{tag}{side}"] = knee
 
-    # Tail: pivot at the rump top, hangs back and down.
+    # Tail: pivot at the rump top, hangs back and down. 尾也挂在 Horse_Body 下，
+    # 马身上下起伏时尾巴跟着走（否则尾巴会钉在半空）。
     tail_pivot = _empty("Horse_Tail", (0, HORSE_Y - HORSE_BODY_L / 2 + 0.02, 1.30), root)
+    tail_pivot.parent = body_pivot
+    tail_pivot.matrix_parent_inverse = Matrix.Identity(4)
+    tail_pivot.location = (0.0, -(HORSE_BODY_L / 2) + 0.02, 1.30 - HORSE_BODY_Z)
     _child_box("Horse_TailMesh", tail_pivot, (0, -0.05, -0.22), (0.09, 0.11, 0.50), root,
                bevel=0.04, rotation_x=0.42)
     nodes["Horse_Tail"] = tail_pivot
@@ -535,6 +544,11 @@ def build(report):
     door_frame.location = (0.045, -DOOR_W / 2, DOOR_H * 0.70)
 
     legs, horse_spec = _build_horse(root, nodes)
+    # 鞍毯挂到马身 pivot 上：马身起伏 2 cm 时毯子不能留在原地穿模。
+    # 必须等 `_build_horse` 建完 `Horse_Body` 之后再挂。
+    blanket.parent = nodes["Horse_Body"]
+    blanket.matrix_parent_inverse = Matrix.Identity(4)
+    blanket.location = (0.0, 0.0, 1.235 - HORSE_BODY_Z)
     # Tugs link the shaft tips to the horse's chest so it doesn't look unharnessed.
     for sx in (1, -1):
         _box(f"Tug_{'L' if sx > 0 else 'R'}",
@@ -659,6 +673,17 @@ def build(report):
                      for k, v in nodes.items() if k.startswith("Horse_Knee_")),
                  severity="error")
     report.metric("horse", horse_spec)
+    # 轮次 21：马身必须是 pivot，且脖子/尾巴/鞍毯都挂它下面——App 只用一个
+    # `Horse_Body` 上下的位移，就能让"马身+脖子+头+尾"一起起伏，腿留在原地。
+    report.check("horse_body_is_pivot",
+                 getattr(nodes.get("Horse_Body"), "type", None) == "EMPTY",
+                 severity="error")
+    report.check("horse_neck_follows_body",
+                 getattr(nodes["Horse_Neck"], "parent", None) is nodes["Horse_Body"],
+                 severity="error")
+    report.check("horse_tail_follows_body",
+                 getattr(nodes["Horse_Tail"], "parent", None) is nodes["Horse_Body"],
+                 severity="error")
     # 轮次 18 的三条硬检查：车身必须是壳体（否则"窗洞"是假的）、窗洞要真的空、
     # 马必须有眼睛，否则又退回"方块头"。
     report.check("body_is_shell",

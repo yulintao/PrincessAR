@@ -160,6 +160,43 @@ final class HorseGaitTests: XCTestCase {
 
     // MARK: - 减速收步（HorseSpeedSmoother）
 
+    func testBodyLiftBobsTwicePerStride() {
+        // 马身上下起伏：一个步幅两拍，且只在向下沉（不会把马"抬离地面"）。
+        var lows: [Float] = []
+        for step in 0...40 {
+            let distance = geometry.strideLength * Float(step) / 40
+            let pose = HorseGait.pose(distance: distance, speed: geometry.nominalSpeed,
+                                      geometry: geometry)
+            lows.append(pose.bodyLift)
+            XCTAssertLessThanOrEqual(pose.bodyLift, 1e-6, "起伏只能向下沉")
+            XCTAssertGreaterThanOrEqual(pose.bodyLift, -geometry.bodyBobAmplitude - 1e-6,
+                                        "下沉幅度不能超过配置")
+        }
+        // 0、半步幅、整步幅处 abs(sin)=0，马身回到静止高度（不是最低点）。
+        XCTAssertEqual(lows[0], 0, accuracy: 1e-5)
+        XCTAssertEqual(lows[20], 0, accuracy: 1e-5)
+        XCTAssertEqual(lows[40], 0, accuracy: 1e-5)
+        // 四分之一、四分之三步幅是起伏峰值。
+        XCTAssertEqual(lows[10], -geometry.bodyBobAmplitude, accuracy: 1e-4)
+        XCTAssertEqual(lows[30], -geometry.bodyBobAmplitude, accuracy: 1e-4)
+        // 一整个步幅内出现两个"最低点"，即两拍。
+        let deep = lows.filter {  <= -geometry.bodyBobAmplitude + 1e-3 }
+        XCTAssertGreaterThan(deep.count, 2, "一个步幅里要有两段贴到最低")
+    }
+
+    func testBodyLiftIsZeroWhileStandingAndScalesWithSpeed() {
+        // 停稳时身体不该还在抖；半速时起伏幅度也跟着减半。
+        XCTAssertEqual(HorseGait.pose(distance: 0, speed: 0, geometry: geometry).bodyLift, 0)
+        let quarterDistance = geometry.strideLength / 4
+        let full = HorseGait.pose(distance: quarterDistance, speed: geometry.nominalSpeed,
+                                  geometry: geometry).bodyLift
+        let trotHalf = geometry.walkTrotSpeed + (geometry.nominalSpeed - geometry.walkTrotSpeed) / 2
+        let half = HorseGait.pose(distance: quarterDistance, speed: trotHalf,
+                                  geometry: geometry).bodyLift
+        XCTAssertLessThan(abs(half), abs(full) + 1e-5, "慢下来起伏要更小")
+        XCTAssertGreaterThan(abs(half), 0.2 * abs(full), "但不能完全没有")
+    }
+
     func testSmootherApproachesTargetMonotonically() {
         // 加速段：每帧都往上走、绝不越过目标，1 秒后基本贴住目标速度。
         var smoother = HorseSpeedSmoother(tau: 0.35)

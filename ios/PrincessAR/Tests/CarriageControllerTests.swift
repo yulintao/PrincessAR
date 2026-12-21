@@ -113,6 +113,45 @@ final class CarriageControllerTests: XCTestCase {
         XCTAssertEqual(abs(hoof.orientation.angle), 0, accuracy: 1e-4)
     }
 
+    func testHorseBodyRisesAndFallsWithBodyLift() throws {
+        // 马身起伏写在 Horse_Body 的 Y 位移上，且必须"静止位置 + 位移"，
+        // 不能逐帧累加（累加会让马一路飞走）。腿不是它的子节点，所以腿不动。
+        let controller = try loadOrSkip()
+        let root = try XCTUnwrap(controller.root)
+        let body = try XCTUnwrap(root.findEntity(named: CarriageNode.horseBody.rawValue),
+                                 "Horse_Body 必须是契约节点")
+        let leg = try XCTUnwrap(root.findEntity(named: CarriageNode.horseLegFrontLeft.rawValue))
+        let baseY = body.position.y
+        let legBaseY = leg.position.y
+
+        controller.apply(.rest, horse: HorsePose(legFrontLeft: 0, legFrontRight: 0,
+                                                legRearLeft: 0, legRearRight: 0,
+                                                kneeFrontLeft: 0, kneeFrontRight: 0,
+                                                kneeRearLeft: 0, kneeRearRight: 0,
+                                                neck: 0, head: 0,
+                                                hoofFrontLeft: 0, hoofFrontRight: 0,
+                                                hoofRearLeft: 0, hoofRearRight: 0,
+                                                tail: 0, bodyLift: -0.02))
+        XCTAssertEqual(body.position.y, baseY - 0.02, accuracy: 1e-4, "马身必须下沉 bodyLift")
+        XCTAssertEqual(leg.position.y, legBaseY, accuracy: 1e-4, "四条腿必须仍踩在地上")
+
+        // 连续多帧同一个 float 也不该累加。
+        for _ in 0..<5 {
+            controller.apply(.rest, horse: HorsePose(legFrontLeft: 0, legFrontRight: 0,
+                                                    legRearLeft: 0, legRearRight: 0,
+                                                    kneeFrontLeft: 0, kneeFrontRight: 0,
+                                                    kneeRearLeft: 0, kneeRearRight: 0,
+                                                    neck: 0, head: 0,
+                                                    hoofFrontLeft: 0, hoofFrontRight: 0,
+                                                    hoofRearLeft: 0, hoofRearRight: 0,
+                                                    tail: 0, bodyLift: -0.02))
+        }
+        XCTAssertEqual(body.position.y, baseY - 0.02, accuracy: 1e-4, "同一帧重复应用不能累加")
+
+        controller.apply(.rest)
+        XCTAssertEqual(body.position.y, baseY, accuracy: 1e-4, "停稳后要回到静止高度")
+    }
+
     func testEveryHoofMeshExists() throws {
         // 蹄没有自己的契约节点（它是膝下的网格），所以这里按实体名逐个确认，
         // 免得哪天改了导出脚本、App 的找平动画静默失效。

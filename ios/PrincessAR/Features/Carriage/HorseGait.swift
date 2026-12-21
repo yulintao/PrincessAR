@@ -40,6 +40,9 @@ public struct HorseGeometry: Equatable, Sendable {
     public var hoofCompensation: Float
     /// 点头幅度系数（相对摆幅）：每迈一步点一次头。
     public var headNodFactor: Float
+    /// 马身上下起伏的最大幅度（米）。真实马小跑时躯干上下 2–4 cm，
+    /// 这里是"整匹马身前后两拍"的竖向位移，蹄子仍留在地上。
+    public var bodyBobAmplitude: Float
 
     public init(strideLength: Float = 1.15,
                 legAmplitude: Float = 0.34,
@@ -48,7 +51,8 @@ public struct HorseGeometry: Equatable, Sendable {
                 walkTrotSpeed: Float = 0.85,
                 walkAmplitudeFactor: Float = 0.62,
                 hoofCompensation: Float = 0.85,
-                headNodFactor: Float = 0.12) {
+                headNodFactor: Float = 0.12,
+                bodyBobAmplitude: Float = 0.02) {
         self.strideLength = strideLength
         self.legAmplitude = legAmplitude
         self.kneeAmplitude = kneeAmplitude
@@ -57,6 +61,7 @@ public struct HorseGeometry: Equatable, Sendable {
         self.walkAmplitudeFactor = walkAmplitudeFactor
         self.hoofCompensation = hoofCompensation
         self.headNodFactor = headNodFactor
+        self.bodyBobAmplitude = bodyBobAmplitude
     }
 
     public static let blockout = HorseGeometry()
@@ -84,6 +89,9 @@ public struct HorsePose: Equatable, Sendable {
     public var hoofRearRight: Float = 0
     /// 尾巴左右摆。
     public var tail: Float
+    /// 马身整体上下起伏（米，正值向上）。挂在 Horse_Body 节点的位移上，
+    /// 脖子/头/尾/鞍毯都是它的子节点，所以会一起起伏；四条腿留在原地踩地。
+    public var bodyLift: Float = 0
 
     public static let rest = HorsePose(legFrontLeft: 0, legFrontRight: 0,
                                        legRearLeft: 0, legRearRight: 0,
@@ -92,7 +100,7 @@ public struct HorsePose: Equatable, Sendable {
                                        neck: 0, head: 0,
                                        hoofFrontLeft: 0, hoofFrontRight: 0,
                                        hoofRearLeft: 0, hoofRearRight: 0,
-                                       tail: 0)
+                                       tail: 0, bodyLift: 0)
 }
 
 public enum HorseGait {
@@ -175,7 +183,12 @@ public enum HorseGait {
             hoofFrontRight: hoofAngle(offsets.frontRight),
             hoofRearLeft: hoofAngle(offsets.rearLeft),
             hoofRearRight: hoofAngle(offsets.rearRight),
-            tail: a * 0.25 * sin(p)
+            tail: a * 0.25 * sin(p),
+            // 马身起伏：一个步幅两拍（abs(sin)），正好和点头同频——头点下去时
+            // 身体也落到最低点，看着才"一步一沉"。蹄着地那半圈身体最低。
+            bodyLift: -geometry.bodyBobAmplitude
+                * (a / max(geometry.legAmplitude, 0.001))
+                * abs(sin(p))
         )
     }
 }
