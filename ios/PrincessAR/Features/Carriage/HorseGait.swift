@@ -179,3 +179,39 @@ public enum HorseGait {
         )
     }
 }
+
+/// 步态速度的一阶平滑器：把"这一帧算出来的瞬时速度"抹平，避免到站那一帧
+/// 速度从 0.9 m/s 直接掉到 0、四条腿同时硬停（观感上像被按了暂停键）。
+///
+/// 用指数平滑（时间常数 `tau` 秒）：`v += (target - v) * (1 - e^{-dt/tau})`。
+/// 纯值类型、无副作用，所以"减速多久收住腿"可以在模拟器里逐帧断言。
+public struct HorseSpeedSmoother: Equatable, Sendable {
+    /// 当前平滑后的速度（米/秒）。
+    public private(set) var speed: Float
+    /// 时间常数：越大越"黏"，0.35 s 大约 1 秒内基本收干净。
+    public var tau: Float
+    /// 速度上限，防止某一帧 dt 异常小导致爆冲。
+    public var maxSpeed: Float
+
+    public init(speed: Float = 0, tau: Float = 0.35, maxSpeed: Float = 2.8) {
+        self.speed = speed
+        self.tau = tau
+        self.maxSpeed = maxSpeed
+    }
+
+    /// 推进一帧，返回平滑后的速度。
+    @discardableResult
+    public mutating func step(targetSpeed: Float, dt: Float) -> Float {
+        guard dt > 0, tau > 0 else { return speed }
+        let alpha = 1 - exp(-dt / tau)
+        let target = min(max(targetSpeed, 0), maxSpeed)
+        speed += (target - speed) * alpha
+        if abs(speed) < 1e-4 { speed = 0 }
+        return speed
+    }
+
+    /// 入场重来 / 打断时清空，别把上一次的速度带进新一轮。
+    public mutating func reset() {
+        speed = 0
+    }
+}

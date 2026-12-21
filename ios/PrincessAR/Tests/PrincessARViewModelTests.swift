@@ -37,6 +37,19 @@ final class PrincessARViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.canStartEntrance, "入场进行中不能再叫一次")
     }
 
+    func testAbortClearsTheHorseSpeed() {
+        // 打断后马速平滑器必须清零：否则下一次入场第一帧还带着上一轮的残速，
+        // 马一出现就在原地跑（这是纯粹的 ViewModel 状态，不需要 ARView）。
+        let viewModel = PrincessARViewModel()
+        viewModel.horseSmoother.reset()
+        _ = viewModel.horseSmoother.step(targetSpeed: 1.4, dt: 1.0 / 60)
+        XCTAssertGreaterThan(viewModel.horseSmoother.speed, 0)
+
+        _ = viewModel.entranceMachine.start()
+        viewModel.abortEntrance(reason: "test")
+        XCTAssertEqual(viewModel.horseSmoother.speed, 0, accuracy: 1e-6)
+    }
+
     func testMusicVolumeIsRememberedEvenWithoutPlayback() {
         let viewModel = PrincessARViewModel()
         viewModel.musicVolume = 0.35

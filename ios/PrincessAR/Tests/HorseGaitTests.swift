@@ -157,4 +157,63 @@ final class HorseGaitTests: XCTestCase {
                                      geometry.legAmplitude * geometry.headNodFactor + 1e-5)
         }
     }
+
+    // MARK: - 减速收步（HorseSpeedSmoother）
+
+    func testSmootherApproachesTargetMonotonically() {
+        // 加速段：每帧都往上走、绝不越过目标，1 秒后基本贴住目标速度。
+        var smoother = HorseSpeedSmoother(tau: 0.35)
+        let target: Float = 1.4
+        var previous: Float = 0
+        var frames = 0
+        while frames < 60 {
+            let value = smoother.step(targetSpeed: target, dt: 1.0 / 60)
+            XCTAssertGreaterThanOrEqual(value, previous)
+            XCTAssertLessThanOrEqual(value, target + 1e-5)
+            previous = value
+            frames += 1
+        }
+        XCTAssertGreaterThan(previous, target * 0.9, "1 秒后应基本达到目标速度")
+    }
+
+    func testSmootherSettlesToZeroAfterFourTau() {
+        // 到站：目标速度变 0 之后，4 个时间常数（约 1.4 s）内必须收干净，
+        // 否则马车停住了、腿还在小幅度抽搐。
+        var smoother = HorseSpeedSmoother(speed: 1.4, tau: 0.35)
+        var elapsed: Float = 0
+        while elapsed < 4 * smoother.tau {
+            smoother.step(targetSpeed: 0, dt: 1.0 / 60)
+            elapsed += 1.0 / 60
+        }
+        XCTAssertLessThan(smoother.speed, 0.05, "4τ 后残余速度应小于 0.05 m/s")
+        // 并且这一份残余速度算出来的摆幅已经小到看不出来。
+        let amplitude = HorseGait.amplitude(speed: smoother.speed, geometry: geometry)
+        XCTAssertLessThan(amplitude, geometry.legAmplitude * 0.05)
+    }
+
+    func testBrakingDoesNotSnapTheLegs() {
+        // 减速时逐帧算姿态：任意两帧之间前左腿的角度变化不得超过 0.15 rad，
+        // 否则观感就是"腿被硬拽了一下"。60 fps、1.4 → 0 m/s 的整段减速都查。
+        var smoother = HorseSpeedSmoother(speed: 1.4, tau: 0.35)
+        var distance: Float = 0
+        var previousLeg: Float = 0
+        var frames = 0
+        while frames < 120 {
+            let speed = smoother.step(targetSpeed: 0, dt: 1.0 / 60)
+            distance += speed / 60
+            let pose = HorseGait.pose(distance: distance, speed: speed, geometry: geometry)
+            XCTAssertLessThan(abs(pose.legFrontLeft - previousLeg), 0.15,
+                              "第 \(frames) 帧腿角跳变过大：\(previousLeg) → \(pose.legFrontLeft)")
+            previousLeg = pose.legFrontLeft
+            frames += 1
+        }
+    }
+
+    func testSmootherResetClearsSpeed() {
+        // 重来一轮入场时不能带着上一轮的残速，否则马一出现就在跑。
+        var smoother = HorseSpeedSmoother(speed: 1.2)
+        smoother.reset()
+        XCTAssertEqual(smoother.speed, 0)
+        XCTAssertEqual(smoother.step(targetSpeed: 0, dt: 0), 0, "dt 为 0 时不得推进")
+    }
 }

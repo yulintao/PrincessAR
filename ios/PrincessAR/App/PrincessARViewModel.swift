@@ -58,6 +58,8 @@ public final class PrincessARViewModel: ObservableObject {
     private var isCarriageLoaded = false
     /// 上一帧的行程（米），用来推这一帧的马速。
     private var lastEntranceDistance: Float = 0
+    /// 马速的一阶平滑器：到站那一帧瞬时速度会骤降，需要它把腿"收"下来。
+    var horseSmoother = HorseSpeedSmoother()
 
     public init(stateMachine: SceneStateMachine = SceneStateMachine(),
                 sessionController: ARSessionController = ARSessionController(),
@@ -391,6 +393,8 @@ public final class PrincessARViewModel: ObservableObject {
 
         princessHomePosition = princessEntity.position
         lastEntranceDistance = 0
+        // 新一轮入场从静止开始：别把上一轮收尾的残速带进来，否则马一出现就在跑。
+        horseSmoother.reset()
         carriage.setHidden(false)
         if !stateMachine.transition(to: .entering, reason: "carriage entrance start") {
             entranceMachine.abort(reason: "scene state refused")
@@ -408,6 +412,7 @@ public final class PrincessARViewModel: ObservableObject {
         carriage.setHidden(true)
         if let entity = princess.entity { entity.position = princessHomePosition }
         _ = try? princess.playIdle()
+        horseSmoother.reset()
         if stateMachine.state == .entering {
             stateMachine.transition(to: .idle, reason: "entrance aborted")
         }
@@ -446,10 +451,13 @@ public final class PrincessARViewModel: ObservableObject {
                                        geometry: carriage.geometry)
         // 马腿摆幅跟着"实际速度"走：这一帧走了多少米 ÷ 帧间隔。
         // 缓出到站时速度趋零，腿自然停下，不需要另写一段"停车动画"。
-        let speed: Float = delta > 0
+        let rawSpeed: Float = delta > 0
             ? max(0, (pose.distance - lastEntranceDistance) / Float(delta))
             : 0
         lastEntranceDistance = pose.distance
+        // 到站那一帧瞬时速度会从约 0.9 m/s 直接掉到 0；先过一阶平滑，腿才是
+        // "减速—收步—站住"三步收干净，而不是四条腿同时被按暂停。
+        let speed = horseSmoother.step(targetSpeed: rawSpeed, dt: Float(delta))
         let horse = HorseGait.pose(distance: pose.distance, speed: speed,
                                    geometry: horseGeometry)
         carriage.apply(pose, horse: horse, origin: princessHomePosition)
