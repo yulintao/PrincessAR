@@ -11,6 +11,7 @@ public struct RootView: View {
 
     @StateObject private var viewModel = PrincessARViewModel()
     @State private var showsDancePicker = false
+    @State private var showsOnboarding = OnboardingTips.shouldShow()
 
     public init() {}
 
@@ -34,6 +35,14 @@ public struct RootView: View {
 
             if viewModel.state == .loading {
                 LoadingOverlay(message: viewModel.statusMessage)
+            }
+
+            if showsOnboarding {
+                OnboardingOverlay {
+                    showsOnboarding = false
+                    OnboardingTips.markSeen()
+                }
+                .transition(.opacity)
             }
         }
         .alert("AR 暂时不可用",
