@@ -336,6 +336,37 @@ def build(report):
     blanket = _box("Horse_SaddleBlanket", (0, HORSE_Y, HORSE_BODY_Z + HORSE_BODY_H / 2 + 0.01),
                    (HORSE_BODY_W * 1.06, 0.46, 0.03), root, bevel=0.01)
 
+    # --- 车窗：两侧各两扇 + 车门一扇 -----------------------------------------
+    # 车身是实心 box，所以"窗"是贴在侧壁外面的薄板：深色玻璃 + 金色窗框。
+    # 从 AR 距离看，够读出"这是可以坐人的车厢"，而不是一个木箱。
+    WIN_Y = 0.38          # 两扇窗沿 Y 的位置
+    WIN_W, WIN_H = 0.40, 0.30
+    WIN_Z = FLOOR_Z + BODY_H * 0.60
+    for sx, side in ((1, "L"), (-1, "R")):
+        for sy, pos in ((1, "F"), (-1, "B")):
+            x = sx * (BODY_W / 2 + 0.012)
+            _box(f"WindowGlass_{side}{pos}", (x, sy * WIN_Y, WIN_Z),
+                 (0.012, WIN_W, WIN_H), root, bevel=0.0)
+            # 上下横框 + 左右竖框
+            for dz in (1, -1):
+                _box(f"WindowFrame_{side}{pos}{'Top' if dz > 0 else 'Bottom'}",
+                     (x + sx * 0.004, sy * WIN_Y, WIN_Z + dz * (WIN_H / 2 + 0.02)),
+                     (0.03, WIN_W + 0.09, 0.03), root, bevel=0.0)
+            for dy in (1, -1):
+                _box(f"WindowFrame_{side}{pos}{'F' if dy > 0 else 'B'}",
+                     (x + sx * 0.004, sy * WIN_Y + dy * (WIN_W / 2 + 0.02), WIN_Z),
+                     (0.03, 0.03, WIN_H + 0.09), root, bevel=0.0)
+
+    # 车门上的小窗（挂在门 pivot 下，开门时跟着一起转）。
+    door_glass = _box("WindowGlass_Door", (0, 0, 0), (0.012, 0.26, 0.26), root, bevel=0.0)
+    door_glass.parent = door_pivot
+    door_glass.matrix_parent_inverse = Matrix.Identity(4)
+    door_glass.location = (0.035, -DOOR_W / 2, DOOR_H * 0.70)
+    door_frame = _box("WindowFrame_Door", (0, 0, 0), (0.02, 0.32, 0.32), root, bevel=0.0)
+    door_frame.parent = door_pivot
+    door_frame.matrix_parent_inverse = Matrix.Identity(4)
+    door_frame.location = (0.045, -DOOR_W / 2, DOOR_H * 0.70)
+
     legs, horse_spec = _build_horse(root, nodes)
     # Tugs link the shaft tips to the horse's chest so it doesn't look unharnessed.
     for sx in (1, -1):
@@ -362,12 +393,21 @@ def build(report):
     if hair_bsdf is not None:
         hair_bsdf.inputs["Base Color"].default_value = (0.34, 0.29, 0.33, 1)
         hair_bsdf.inputs["Roughness"].default_value = 0.70
+    glass = bpy.data.materials.new("CarriageGlass")
+    glass.use_nodes = True
+    glass_bsdf = glass.node_tree.nodes.get("Principled BSDF")
+    if glass_bsdf is not None:
+        glass_bsdf.inputs["Base Color"].default_value = (0.13, 0.17, 0.24, 1)
+        glass_bsdf.inputs["Roughness"].default_value = 0.12
+        glass_bsdf.inputs["Metallic"].default_value = 0.20
     for obj in root.objects:
         if obj.type != "MESH":
             continue
-        if obj.name.startswith("Horse_"):
+        if obj.name.startswith("WindowGlass_"):
+            obj.data.materials.append(glass)
+        elif obj.name.startswith("Horse_"):
             obj.data.materials.append(hair if ("Mane" in obj.name or "Tail" in obj.name or "SaddleBlanket" in obj.name) else coat)
-        elif obj.name.startswith(("Trim_", "TrimSide_", "Pillar_", "DoorHandle")):
+        elif obj.name.startswith(("Trim_", "TrimSide_", "Pillar_", "DoorHandle", "WindowFrame_")):
             obj.data.materials.append(gold)
         else:
             # 轮辐、车辕拉杆这类"结构件"跟车身同色。
