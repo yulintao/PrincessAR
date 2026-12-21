@@ -65,7 +65,14 @@ public final class ARPlacementManager {
     public func placePrincess(_ entity: Entity,
                               at result: ARRaycastResult,
                               in arView: ARView) throws -> SIMD3<Float> {
-        let world = result.worldTransform.translation
+        try placePrincess(entity, at: result.worldTransform.translation, in: arView)
+    }
+
+    /// 按明确的世界坐标落位。预览舞台（非 AR）没有平面可打射线，用的是这一条。
+    @discardableResult
+    public func placePrincess(_ entity: Entity,
+                              at world: SIMD3<Float>,
+                              in arView: ARView) throws -> SIMD3<Float> {
         var transform = entity.transform
         transform.translation = world
         entity.transform = transform

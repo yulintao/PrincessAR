@@ -31,6 +31,11 @@ public final class PrincessARViewModel: ObservableObject {
     /// HUD 上短暂出现的一句话（"已保存到相册"等）。
     @Published public private(set) var toast: String?
     @Published public private(set) var isSavingPhoto = false
+    /// 这台设备跑不了 AR（模拟器、无 ARKit 机型）时，改走非 AR 预览舞台。
+    @Published public private(set) var isPreviewMode = false
+
+    /// ARKit 的世界跟踪在这台设备上到底能不能用。模拟器上恒为 false。
+    public static var isARSupported: Bool { ARWorldTrackingConfiguration.isSupported }
 
     public let dances: [Dance]
     public let stateMachine: SceneStateMachine
@@ -95,7 +100,10 @@ public final class PrincessARViewModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.state = transition.to
-                self.statusMessage = Self.message(for: transition.to)
+                // 预览舞台上没有"扫地面"这回事，别拿 AR 的文案骗人。
+                self.statusMessage = self.isPreviewMode
+                    ? Self.previewMessage(for: transition.to)
+                    : Self.message(for: transition.to)
                 if transition.to == .error {
                     self.errorMessage = transition.reason
                 }
@@ -123,8 +131,7 @@ public final class PrincessARViewModel: ObservableObject {
         }
     }
 
-    static func message(for state: SceneState) -> String {
-        switch state {
+    static func message(for state: SceneState) -> String {        switch state {
         case .loading: return "正在加载公主模型…"
         case .detecting: return "缓慢移动手机，扫描地面"
         case .ready: return "点击地面放置公主"
@@ -133,6 +140,20 @@ public final class PrincessARViewModel: ObservableObject {
         case .dancing: return "公主正在跳舞"
         case .entering: return "马车正在入场"
         case .error: return "AR 出了点问题"
+        }
+    }
+
+    /// 预览模式（非 AR）的文案。措辞上必须区分清楚，不能让人以为 AR 跑起来了。
+    static func previewMessage(for state: SceneState) -> String {
+        switch state {
+        case .loading: return "正在加载资源…"
+        case .detecting: return "正在把公主立到舞台上…"
+        case .ready: return "公主已就位"
+        case .placed: return "公主已就位"
+        case .idle: return "公主正在待机"
+        case .dancing: return "公主正在跳舞"
+        case .entering: return "马车正在入场"
+        case .error: return "舞台出了点问题"
         }
     }
 
@@ -235,8 +256,38 @@ public final class PrincessARViewModel: ObservableObject {
         }
     }
 
-    private func registerBuiltInClips() {
-        // 内建动作走独立的动作 USDZ（模型与动画分离，PROJECT_SPEC §4.2）：
+    /// 预览舞台的启动路径：不碰 ARSession，直接把公主立到台上。
+    ///
+    /// 和 `start()` 的区别只有"不启动 AR 会话、不做射线放置"，
+    /// 装载、动作注册、状态机迁移全部复用，避免出现两套互不相干的逻辑。
+    public func startPreviewStage() async {
+        guard !Self.isARSupported else { return } // 能跑 AR 就别抢 AR 的活
+        isPreviewMode = true
+        guard stateMachine.state == .loading else { return }
+        stateMachine.transition(to: .detecting, reason: "preview stage")
+
+        do {
+            let entity = try await princess.loadModel()
+            registerBuiltInClips()
+            try placePrincessOnStage(entity)
+            isPrincessLoaded = true
+        } catch {
+            stateMachine.fail("模型装载失败：\(error)")
+        }
+    }
+
+    /// 预览舞台上的落位：用 `PreviewStageLayout.princessPosition` 这个确定的坐标，
+    /// 不伪造 ARRaycastResult（射线结果必须来自真实平面）。
+    private func placePrincessOnStage(_ entity: Entity) throws {
+        guard let arView else { throw ARPlacementManager.PlacementError.entityMissing }
+        entity.isEnabled = true
+        try placementManager.placePrincess(entity, at: PreviewStageLayout.princessPosition, in: arView)
+        stateMachine.transition(to: .placed, reason: "preview placement")
+        _ = try? princess.playIdle()
+        stateMachine.transition(to: .idle, reason: "idle started")
+    }
+
+    private func registerBuiltInClips() {        // 内建动作走独立的动作 USDZ（模型与动画分离，PROJECT_SPEC §4.2）：
         // idle 是 2 s 的呼吸循环，walk 是 1 s 的步态循环，都由
         // tools/motion_conversion/make_procedural_motions.py 生成。
         animationManager.register(AnimationClip(name: "idle",
@@ -538,10 +589,18 @@ public final class PrincessARViewModel: ObservableObject {
             guard let self else { return }
             do {
                 let entity = try await self.princess.loadModel()
-                entity.isEnabled = false
-                self.registerBuiltInClips()
-                self.isPrincessLoaded = true
-                self.stateMachine.transition(to: .ready, reason: "reload after reset")
+                if self.isPreviewMode {
+                    // 预览舞台没有"点击放置"，重置就是让公主重新站回台上。
+                    self.registerBuiltInClips()
+                    self.isPrincessLoaded = true
+                    self.stateMachine.transition(to: .ready, reason: "preview reload")
+                    try self.placePrincessOnStage(entity)
+                } else {
+                    entity.isEnabled = false
+                    self.registerBuiltInClips()
+                    self.isPrincessLoaded = true
+                    self.stateMachine.transition(to: .ready, reason: "reload after reset")
+                }
             } catch {
                 self.stateMachine.fail("重置后装载失败：\(error)")
             }

@@ -1,0 +1,175 @@
+//
+//  PreviewStageView.swift
+//  PrincessAR
+//
+//  预览舞台：给"没有 ARKit 的设备"（模拟器、个别机型）一块能看见人的舞台。
+//
+//  为什么要有它：
+//  1. 用户视角——之前不支持 AR 的设备上，App 只给一块黑板加一句"AR 不可用"，
+//     等于什么都没看到。这里用非 AR 的 RealityKit 场景把公主立起来：
+//     能看、能转、能缩放、能「合影」存相册。
+//  2. 验收视角——CI 的模拟器截图之前只能证明"界面画出来了"，因为相机流是黑的。
+//     有了这块舞台，截图里才真的有公主，才谈得上"模型能加载、能渲染"。
+//
+//  这不是 AR，也不冒充 AR：画面上会明确标"预览模式"，真机 AR 路径完全不受影响。
+
+import RealityKit
+import SwiftUI
+import UIKit
+
+/// 舞台的几何契约。抽成纯数值，方便单测核对"公主站在台上、相机看得见"。
+public struct PreviewStageLayout {
+
+    /// 公主落位点：正对相机、位于原点平面（脚底 y = 0）。
+    public static let princessPosition = SIMD3<Float>(0, 0, -2.0)
+    /// 相机高度：略高于公主胸口，俯角看向身体中部。
+    public static let cameraPosition = SIMD3<Float>(0, 0.95, 0.55)
+    /// 相机注视点：公主身体中部（身高 1.6 m 的一半略上）。
+    public static let cameraLookAt = SIMD3<Float>(0, 0.85, -2.0)
+    /// 地台尺寸（米）：足够大，避免边缘露馅。
+    public static let floorSize: Float = 8.0
+    /// 地台中心：和公主同一 z，保证脚底正好踩在台面上。
+    public static let floorCenter = SIMD3<Float>(0, 0, -2.0)
+    /// 主光方向（从相机右上方打向公主）。
+    public static let keyLightDirection = SIMD3<Float>(-0.4, -0.8, 0.6)
+}
+
+public struct PreviewStageView: UIViewRepresentable {
+
+    @ObservedObject private var viewModel: PrincessARViewModel
+
+    public init(viewModel: PrincessARViewModel) {
+        self.viewModel = viewModel
+    }
+
+    public func makeUIView(context: Context) -> ARView {
+        let arView = ARView(frame: .zero, cameraMode: .nonAR, automaticallyConfigureSession: false)
+
+        MainActor.assumeIsolated {
+            // 复用和 AR 同一条链路：场景根锚点、快照回调、公主控制器都照旧，
+            // 这样「合影」「重置」这些 HUD 动作在预览里也一样能用。
+            viewModel.attachScene(arView)
+        }
+
+        // createScene 会把背景设成相机流——非 AR 模式下那就是一片纯黑。必须改回纯色。
+        arView.environment.background = .color(UIColor(red: 0.055, green: 0.065, blue: 0.115, alpha: 1))
+
+        PreviewStageBuilder.build(in: arView)
+        context.coordinator.attach(to: arView, viewModel: viewModel)
+
+        Task { @MainActor in
+            await viewModel.startPreviewStage()
+        }
+        return arView
+    }
+
+    public func updateUIView(_ uiView: ARView, context: Context) {}
+
+    public func makeCoordinator() -> Coordinator { Coordinator() }
+
+    /// 手势和 AR 版一致：平移转、捏合缩放，仲裁仍交给 ViewModel。
+    public final class Coordinator: NSObject {
+        private weak var arView: ARView?
+        private weak var viewModel: PrincessARViewModel?
+        private var lastPanTranslation: CGFloat = 0
+
+        func attach(to arView: ARView, viewModel: PrincessARViewModel) {
+            self.arView = arView
+            self.viewModel = viewModel
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            pan.maximumNumberOfTouches = 1
+            let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+            arView.addGestureRecognizer(pan)
+            arView.addGestureRecognizer(pinch)
+        }
+
+        @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            guard let arView, let viewModel else { return }
+            let translation = recognizer.translation(in: arView).x
+            let delta = translation - lastPanTranslation
+            Task { @MainActor in
+                switch recognizer.state {
+                case .began:
+                    viewModel.beginGesture(.rotation)
+                case .changed:
+                    viewModel.handleRotation(deltaRadians: delta * 0.01)
+                case .ended, .cancelled, .failed:
+                    lastPanTranslation = 0
+                    viewModel.endGesture()
+                default:
+                    break
+                }
+            }
+            lastPanTranslation = translation
+        }
+
+        @objc private func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
+            guard let viewModel else { return }
+            let scale = recognizer.scale
+            Task { @MainActor in
+                switch recognizer.state {
+                case .began:
+                    viewModel.beginGesture(.scale)
+                case .changed:
+                    viewModel.handleScale(multiplier: scale)
+                case .ended, .cancelled, .failed:
+                    viewModel.endGesture()
+                default:
+                    break
+                }
+                recognizer.scale = 1
+            }
+        }
+    }
+}
+
+/// 场景搭建：地台 + 相机 + 两盏灯。全部按 `PreviewStageLayout` 的数值摆。
+enum PreviewStageBuilder {
+
+    @MainActor
+    static func build(in arView: ARView) {
+        arView.scene.anchors.removeAll()
+
+        let root = AnchorEntity(world: .zero)
+        root.name = "Preview.root"
+
+        // 地台：给公主一个能"站住"的参照，不然悬空看着像贴纸。
+        var floorMaterial = SimpleMaterial(color: UIColor(white: 0.13, alpha: 1), isMetallic: false)
+        floorMaterial.roughness = .float(0.85)
+        let floor = ModelEntity(mesh: .generatePlane(width: PreviewStageLayout.floorSize,
+                                                     depth: PreviewStageLayout.floorSize),
+                                materials: [floorMaterial])
+        floor.name = "Preview.floor"
+        floor.position = PreviewStageLayout.floorCenter
+
+        // 相机：非 AR 模式下必须自己放一台，否则没有视点。
+        let camera = Entity()
+        camera.name = "Preview.camera"
+        camera.components.set(PerspectiveCameraComponent())
+        camera.position = PreviewStageLayout.cameraPosition
+        camera.look(at: PreviewStageLayout.cameraLookAt,
+                    from: PreviewStageLayout.cameraPosition,
+                    relativeTo: nil)
+
+        // 灯：一盏主光塑造轮廓，一盏补光把正面提亮，不然 PBR 材质会脏成一片。
+        let keyLight = Entity()
+        keyLight.name = "Preview.keyLight"
+        keyLight.components.set(DirectionalLightComponent(color: .white, intensity: 2600))
+        keyLight.look(at: PreviewStageLayout.princessPosition,
+                      from: PreviewStageLayout.keyLightDirection * -3,
+                      relativeTo: nil)
+
+        let fillLight = Entity()
+        fillLight.name = "Preview.fillLight"
+        fillLight.components.set(DirectionalLightComponent(color: .white, intensity: 900))
+        fillLight.look(at: PreviewStageLayout.princessPosition,
+                       from: [-2.0, 1.6, 1.5],
+                       relativeTo: nil)
+
+        root.addChild(floor)
+        root.addChild(camera)
+        root.addChild(keyLight)
+        root.addChild(fillLight)
+        arView.scene.addAnchor(root)
+    }
+}

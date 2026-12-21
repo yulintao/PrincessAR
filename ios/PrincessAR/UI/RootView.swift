@@ -17,11 +17,21 @@ public struct RootView: View {
 
     public var body: some View {
         ZStack {
-            ARContainerView(viewModel: viewModel)
-                .ignoresSafeArea()
+            // 能跑 AR 就走 AR；跑不了的（模拟器、无 ARKit 机型）走预览舞台，
+            // 否则用户只能看到一块黑板。
+            if PrincessARViewModel.isARSupported {
+                ARContainerView(viewModel: viewModel)
+                    .ignoresSafeArea()
+            } else {
+                PreviewStageView(viewModel: viewModel)
+                    .ignoresSafeArea()
+            }
 
             VStack {
                 topStatus
+                if !PrincessARViewModel.isARSupported {
+                    previewBadge
+                }
                 Spacer()
                 if let toast = viewModel.toast {
                     toastBanner(toast)
@@ -72,6 +82,21 @@ public struct RootView: View {
         .background(.ultraThinMaterial, in: Capsule())
         .foregroundStyle(.primary)
         .accessibilityIdentifier("statusBanner")
+    }
+
+    /// 预览模式说明：不能让人误以为这就是 AR 效果。
+    private var previewBadge: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "viewfinder")
+                .font(.system(size: 12, weight: .semibold))
+            Text("预览模式 · 此设备不支持 AR")
+                .font(.system(size: 12, weight: .medium))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.black.opacity(0.6), in: Capsule())
+        .foregroundStyle(.white)
+        .accessibilityIdentifier("previewBadge")
     }
 
     private var statusIcon: String {        switch viewModel.state {
