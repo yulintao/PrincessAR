@@ -210,7 +210,8 @@ public final class CarriageController {
     /// 灯笼的自发光：亮度 0 时留一点"余火"（1.2），1 时亮到 4.2。
     /// 只改 material 的 intensity，不换材质，所以模拟器里也能跑。
     private func applyLanternGlow(_ lantern: Entity, glow: Float) {
-        guard var model = lantern.model else { return }
+        // `Entity` 没有 `.model` 这个简写（那是 `ModelEntity` 的），所以按组件取。
+        guard var model = lantern.components[ModelComponent.self] else { return }
         let intensity = 1.2 + 3.0 * glow
         var touched = false
         for index in model.materials.indices {
@@ -219,7 +220,7 @@ public final class CarriageController {
             model.materials[index] = pbr
             touched = true
         }
-        if touched { lantern.model = model }
+        if touched { lantern.components[ModelComponent.self] = model }
     }
 
     /// 马匹：肩/髋 pivot 摆动整条腿，膝 pivot 折小腿抬蹄，脖子与尾巴做次级运动。
