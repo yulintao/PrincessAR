@@ -49,6 +49,10 @@ public struct HorseGeometry: Equatable, Sendable {
     /// 俯仰随步伐摆动的比例（相对上面的最大值）。0.25 表示在低头基础上
     /// 再加 ±25% 的起伏，比点头慢一拍、幅度更小。
     public var bodyPitchBobFactor: Float
+    /// 鬃毛摆动幅度（弧度，相对摆幅）。鬃毛比脖子慢半拍，看着才像"跟着甩"。
+    public var maneAmplitude: Float
+    /// 鬃毛相对脖子的相位滞后（弧度）。
+    public var manePhaseLag: Float
 
     public init(strideLength: Float = 1.15,
                 legAmplitude: Float = 0.34,
@@ -60,7 +64,9 @@ public struct HorseGeometry: Equatable, Sendable {
                 headNodFactor: Float = 0.12,
                 bodyBobAmplitude: Float = 0.02,
                 bodyPitchAmplitude: Float = 0.06,
-                bodyPitchBobFactor: Float = 0.25) {
+                bodyPitchBobFactor: Float = 0.25,
+                maneAmplitude: Float = 0.10,
+                manePhaseLag: Float = 0.6) {
         self.strideLength = strideLength
         self.legAmplitude = legAmplitude
         self.kneeAmplitude = kneeAmplitude
@@ -72,6 +78,8 @@ public struct HorseGeometry: Equatable, Sendable {
         self.bodyBobAmplitude = bodyBobAmplitude
         self.bodyPitchAmplitude = bodyPitchAmplitude
         self.bodyPitchBobFactor = bodyPitchBobFactor
+        self.maneAmplitude = maneAmplitude
+        self.manePhaseLag = manePhaseLag
     }
 
     public static let blockout = HorseGeometry()
@@ -105,6 +113,8 @@ public struct HorsePose: Equatable, Sendable {
     /// 马身俯仰（弧度，负值 = 前低后高 / 低头）。绕车身横轴（本地 X）旋转，
     /// 只动 Horse_Body，所以脖子/头/尾跟着低下去，四条腿仍踩地。
     public var bodyPitch: Float = 0
+    /// 鬃毛摆动（弧度）：比脖子慢半拍，幅度也小，看起来像被风吹着拖。
+    public var mane: Float = 0
 
     public static let rest = HorsePose(legFrontLeft: 0, legFrontRight: 0,
                                        legRearLeft: 0, legRearRight: 0,
@@ -113,7 +123,7 @@ public struct HorsePose: Equatable, Sendable {
                                        neck: 0, head: 0,
                                        hoofFrontLeft: 0, hoofFrontRight: 0,
                                        hoofRearLeft: 0, hoofRearRight: 0,
-                                       tail: 0, bodyLift: 0, bodyPitch: 0)
+                                       tail: 0, bodyLift: 0, bodyPitch: 0, mane: 0)
 }
 
 public enum HorseGait {
@@ -205,7 +215,11 @@ public enum HorseGait {
             // 俯仰：先按速度"低头"（负角），再叠一个两步幅一拍的轻微摆动。
             bodyPitch: -geometry.bodyPitchAmplitude
                 * (a / max(geometry.legAmplitude, 0.001))
-                * (1 + geometry.bodyPitchBobFactor * sin(p))
+                * (1 + geometry.bodyPitchBobFactor * sin(p)),
+            // 鬃毛滞后：比脖子晚一个相位角，幅度更小，看起来才像"被带着甩"。
+            mane: geometry.maneAmplitude
+                * (a / max(geometry.legAmplitude, 0.001))
+                * sin(p - geometry.manePhaseLag)
         )
     }
 }

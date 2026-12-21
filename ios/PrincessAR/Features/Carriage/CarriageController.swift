@@ -34,6 +34,8 @@ public enum CarriageNode: String, CaseIterable {
     case horseKneeRearLeft = "Horse_Knee_RL"
     case horseKneeRearRight = "Horse_Knee_RR"
     case horseTail = "Horse_Tail"
+    // 鬃毛 pivot：挂在脖子上，比脖子慢半拍地前后甩。
+    case horseMane = "Horse_Mane"
     // 马身：整匹马的躯干 pivot（make_carriage.py 里是 EMPTY，躯干/脖子/头/尾/鞍毯
     // 都挂在它下面）。写它的 Y 位移就是"马身上下起伏"，四条腿留在原地踩地。
     case horseBody = "Horse_Body"
@@ -194,6 +196,10 @@ public final class CarriageController {
         // 会叠加成一个自然的点头，而不是互相对抗。
         if let head = root.findEntity(named: CarriageNode.horseHead.rawValue) {
             head.orientation = simd_quatf(angle: horse.head, axis: xAxis)
+        }
+        // 鬃毛：挂在脖子下，绕同一条横轴摆动，但相位比脖子晚（数值在 HorseGait 里算好）。
+        if let mane = root.findEntity(named: CarriageNode.horseMane.rawValue) {
+            mane.orientation = simd_quatf(angle: horse.mane, axis: xAxis)
         }
         // 蹄子没有独立 pivot（它是膝下的网格），所以直接按实体名抓这四块蹄，
         // 让它们绕自己的中心反转——落地时保持平贴，而不是永远跟着小腿斜着。

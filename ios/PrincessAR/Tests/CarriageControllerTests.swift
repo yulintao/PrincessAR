@@ -199,6 +199,31 @@ final class CarriageControllerTests: XCTestCase {
                        accuracy: 1e-4, "停稳后要回到静止朝向")
     }
 
+    func testManePivotSwingsAndResets() throws {
+        // 鬃毛必须是独立 pivot（挂在脖子下），否则次级摆动会跟脖子硬焊在一起。
+        let controller = try loadOrSkip()
+        let root = try XCTUnwrap(controller.root)
+        let mane = try XCTUnwrap(root.findEntity(named: CarriageNode.horseMane.rawValue),
+                                 "Horse_Mane 必须是独立 pivot")
+        XCTAssertNotNil(mane.parent, "鬃毛应挂在脖子下")
+        XCTAssertEqual(mane.parent?.name, CarriageNode.horseNeck.rawValue)
+
+        controller.apply(.rest, horse: HorsePose(legFrontLeft: 0, legFrontRight: 0,
+                                                legRearLeft: 0, legRearRight: 0,
+                                                kneeFrontLeft: 0, kneeFrontRight: 0,
+                                                kneeRearLeft: 0, kneeRearRight: 0,
+                                                neck: 0, head: 0,
+                                                hoofFrontLeft: 0, hoofFrontRight: 0,
+                                                hoofRearLeft: 0, hoofRearRight: 0,
+                                                tail: 0, bodyLift: 0, bodyPitch: 0,
+                                                mane: 0.1))
+        XCTAssertEqual(abs(mane.orientation.angle), 0.1, accuracy: 1e-4,
+                       "鬃毛必须按 HorsePose.mane 摆动")
+
+        controller.apply(.rest)
+        XCTAssertEqual(abs(mane.orientation.angle), 0, accuracy: 1e-4, "停稳后鬃毛归零")
+    }
+
     func testEveryHoofMeshExists() throws {
         // 蹄没有自己的契约节点（它是膝下的网格），所以这里按实体名逐个确认，
         // 免得哪天改了导出脚本、App 的找平动画静默失效。

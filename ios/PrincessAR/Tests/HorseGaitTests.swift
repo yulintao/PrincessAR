@@ -230,6 +230,39 @@ final class HorseGaitTests: XCTestCase {
         XCTAssertGreaterThan(abs(half), 0.2 * abs(full), "但仍要看得见")
     }
 
+    func testManeLagsBehindTheNeck() {
+        // 鬃毛是次级运动：不是 `sin(p)` 而是 `sin(p − lag)`，所以它到峰值更晚。
+        XCTAssertEqual(HorseGait.pose(distance: 0, speed: 0, geometry: geometry).mane, 0,
+                       "停稳时鬃毛不能自己晃")
+        var manePeakIndex = -1
+        var neckPeakIndex = -1
+        var manePeak: Float = -1
+        var neckPeak: Float = -1
+        let samples = 60
+        for step in 0...samples {
+            let distance = geometry.strideLength * Float(step) / Float(samples)
+            let pose = HorseGait.pose(distance: distance, speed: geometry.nominalSpeed,
+                                      geometry: geometry)
+            if pose.mane > manePeak { manePeak = pose.mane; manePeakIndex = step }
+            if pose.neck > neckPeak { neckPeak = pose.neck; neckPeakIndex = step }
+            XCTAssertLessThanOrEqual(abs(pose.mane),
+                                     geometry.maneAmplitude + 1e-5, "鬃毛幅度不能超过配置")
+        }
+        XCTAssertGreaterThan(manePeakIndex, neckPeakIndex, "鬃毛必须比脖子晚到峰值")
+    }
+
+    func testManeScalesWithSpeed() {
+        // 慢走时鬃毛也几乎不甩，跑起来才看得见。
+        let quarterDistance = geometry.strideLength / 4
+        let full = abs(HorseGait.pose(distance: quarterDistance, speed: geometry.nominalSpeed,
+                                      geometry: geometry).mane)
+        let trotHalf = geometry.walkTrotSpeed + (geometry.nominalSpeed - geometry.walkTrotSpeed) / 2
+        let half = abs(HorseGait.pose(distance: quarterDistance, speed: trotHalf,
+                                      geometry: geometry).mane)
+        XCTAssertLessThan(half, full + 1e-5, "慢下来鬃毛摆动要更小")
+        XCTAssertGreaterThan(half, 0.2 * full, "但不能完全没有")
+    }
+
     func testSmootherApproachesTargetMonotonically() {
         // 加速段：每帧都往上走、绝不越过目标，1 秒后基本贴住目标速度。
         var smoother = HorseSpeedSmoother(tau: 0.35)

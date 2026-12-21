@@ -284,11 +284,17 @@ def _build_horse(root, nodes):
         _parent_to(ear, head_pivot, (sx * 0.055, -0.030, 0.105), root,
                    rotation_euler=(-0.16, sx * 0.16, 0.0))
     # 鬃毛：贴着脖子的背脊（薄楔形），从额后一直拖到肩；跟着脖子一切动。
-    _loft_tube("Horse_Mane",
+    # 轮次 23：鬃毛单独挂一个 pivot（`Horse_Mane`），这样 App 可以让它比脖子
+    # 慢半拍地晃（次级运动），而不是像一块焊死的板。
+    mane_pivot = _empty("Horse_Mane", (0, 0, 0), root)
+    mane_pivot.parent = neck_pivot
+    mane_pivot.matrix_parent_inverse = Matrix.Identity(4)
+    _loft_tube("Horse_ManeMesh",
                [((0, 0.06, 0.30), 0.030, 0.055),
                 ((0, 0.14, 0.36), 0.030, 0.050),
                 ((0, 0.24, 0.40), 0.026, 0.044)],
-               root, segments=6, parent=neck_pivot)
+               root, segments=6, parent=mane_pivot)
+    nodes["Horse_Mane"] = mane_pivot
     nodes["Horse_Head"] = head_pivot
     nodes["Horse_Neck"] = neck_pivot
 
@@ -680,6 +686,12 @@ def build(report):
                  severity="error")
     report.check("horse_neck_follows_body",
                  getattr(nodes["Horse_Neck"], "parent", None) is nodes["Horse_Body"],
+                 severity="error")
+    report.check("horse_mane_is_pivot",
+                 getattr(nodes.get("Horse_Mane"), "type", None) == "EMPTY",
+                 severity="error")
+    report.check("horse_mane_follows_neck",
+                 getattr(nodes["Horse_Mane"], "parent", None) is nodes["Horse_Neck"],
                  severity="error")
     report.check("horse_tail_follows_body",
                  getattr(nodes["Horse_Tail"], "parent", None) is nodes["Horse_Body"],
