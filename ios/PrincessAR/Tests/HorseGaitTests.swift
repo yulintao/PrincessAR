@@ -21,8 +21,16 @@ final class HorseGaitTests: XCTestCase {
 
     func testAmplitudeTracksSpeed() {
         XCTAssertEqual(HorseGait.amplitude(speed: 0, geometry: geometry), 0)
+        // 半速 0.7 m/s 落在慢步区间，所以摆幅 = 幅度 × 0.5 × 慢步系数。
         let half = HorseGait.amplitude(speed: geometry.nominalSpeed / 2, geometry: geometry)
-        XCTAssertEqual(half, geometry.legAmplitude / 2, accuracy: 1e-5)
+        XCTAssertEqual(HorseGait.gait(speed: geometry.nominalSpeed / 2, geometry: geometry), .walk)
+        XCTAssertEqual(half, geometry.legAmplitude / 2 * geometry.walkAmplitudeFactor,
+                       accuracy: 1e-5)
+        // 小跑区间里半速（0.9 m/s，高于切档阈值）不带慢步系数。
+        let trotHalfSpeed = geometry.walkTrotSpeed + (geometry.nominalSpeed - geometry.walkTrotSpeed) / 2
+        let trotHalf = HorseGait.amplitude(speed: trotHalfSpeed, geometry: geometry)
+        XCTAssertEqual(trotHalf, geometry.legAmplitude * (trotHalfSpeed / geometry.nominalSpeed),
+                       accuracy: 1e-5)
         let full = HorseGait.amplitude(speed: geometry.nominalSpeed * 2, geometry: geometry)
         XCTAssertEqual(full, geometry.legAmplitude, accuracy: 1e-5,
                        "超过额定速度也不该放大到夸张")
