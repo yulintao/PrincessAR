@@ -253,14 +253,21 @@ def _build_horse(root, nodes):
             name = f"Horse_Leg_{tag}{side}"
             y = HORSE_Y + (HORSE_FRONT_Y if sy > 0 else HORSE_REAR_Y)
             pivot = _empty(name, (sx * HORSE_LEG_X, y, HORSE_BELLY_Z), root, size=0.12)
-            _child_box(f"{name}_Upper", pivot, (0, 0, -0.21), (0.13, 0.14, 0.42), root,
-                       bevel=0.03)
+            # 上段也是放样的小圆柱（从肩球到膝），不再是方 box——否则曲面躯体配方腿。
+            _loft_tube(f"{name}_Upper",
+                       [((0, 0, -0.01), 0.082, 0.088),
+                        ((0, 0, -0.18), 0.072, 0.078),
+                        ((0, 0, -0.42), 0.060, 0.066)],
+                       root, segments=8, parent=pivot)
             knee = _empty(f"Horse_Knee_{tag}{side}", (0, 0, -0.42), root, size=0.09)
             knee.parent = pivot
             knee.matrix_parent_inverse = Matrix.Identity(4)
             knee.location = (0, 0, -0.42)
-            _child_box(f"{name}_Lower", knee, (0, 0, -0.19), (0.095, 0.10, 0.38), root,
-                       bevel=0.03)
+            _loft_tube(f"{name}_Lower",
+                       [((0, 0, -0.01), 0.058, 0.062),
+                        ((0, 0, -0.20), 0.048, 0.052),
+                        ((0, 0, -0.38), 0.044, 0.048)],
+                       root, segments=8, parent=knee)
             _child_box(f"{name}_Hoof", knee, (0, 0.01, -0.40), (0.11, 0.15, 0.07), root,
                        bevel=0.02)
             legs[name] = pivot
@@ -466,6 +473,13 @@ def build(report):
     if hair_bsdf is not None:
         hair_bsdf.inputs["Base Color"].default_value = (0.34, 0.29, 0.33, 1)
         hair_bsdf.inputs["Roughness"].default_value = 0.70
+    # 蹄：比毛色更深，不然白毛白蹄，腿脚会糊成一根。
+    hoof = bpy.data.materials.new("HorseHoof")
+    hoof.use_nodes = True
+    hoof_bsdf = hoof.node_tree.nodes.get("Principled BSDF")
+    if hoof_bsdf is not None:
+        hoof_bsdf.inputs["Base Color"].default_value = (0.13, 0.11, 0.12, 1)
+        hoof_bsdf.inputs["Roughness"].default_value = 0.35
     glass = bpy.data.materials.new("CarriageGlass")
     glass.use_nodes = True
     glass_bsdf = glass.node_tree.nodes.get("Principled BSDF")
@@ -476,7 +490,9 @@ def build(report):
     for obj in root.objects:
         if obj.type != "MESH":
             continue
-        if obj.name.startswith("WindowGlass_"):
+        if "Hoof" in obj.name:
+            obj.data.materials.append(hoof)
+        elif obj.name.startswith("WindowGlass_"):
             obj.data.materials.append(glass)
         elif obj.name.startswith("Horse_"):
             obj.data.materials.append(hair if ("Mane" in obj.name or "Tail" in obj.name or "SaddleBlanket" in obj.name) else coat)
