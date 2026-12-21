@@ -37,6 +37,7 @@ targets:
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         NSCameraUsageDescription: "相机用于 AR 空间定位，把 3D 公主放置在真实地面上。画面只在设备本地处理，不会上传。"
+        NSPhotoLibraryAddUsageDescription: "「合影」把当前 AR 画面存入相册。只写入你主动拍的那一张，不读取其它照片。"
         UIRequiredDeviceCapabilities: [arm64, arkit]
         UILaunchScreen:
           UIColorName: ""

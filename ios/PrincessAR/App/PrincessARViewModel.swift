@@ -28,6 +28,9 @@ public final class PrincessARViewModel: ObservableObject {
     }
     /// 马车入场当前阶段（§4.5）。
     @Published public private(set) var entrancePhase: EntrancePhase = .waiting
+    /// HUD 上短暂出现的一句话（"已保存到相册"等）。
+    @Published public private(set) var toast: String?
+    @Published public private(set) var isSavingPhoto = false
 
     public let dances: [Dance]
     public let stateMachine: SceneStateMachine
@@ -46,6 +49,11 @@ public final class PrincessARViewModel: ObservableObject {
     private weak var arView: ARView?
     private var activeGesture: GestureIntent?
     private var entranceTimer: Timer?
+    private var toastTimer: Timer?
+    /// 由 ARContainerView 在挂载 ARView 时注入；测试里可以塞一个假的返回图。
+    var snapshotProvider: (() -> UIImage?)?
+    /// 写相册的真实实现在真机才可用，测试里换成假 writer。
+    var photoSaver: PhotoLibrarySaving = PhotoLibrarySaver()
     private var princessHomePosition: SIMD3<Float> = .zero
     private var isCarriageLoaded = false
     /// 上一帧的行程（米），用来推这一帧的马速。
@@ -131,6 +139,48 @@ public final class PrincessARViewModel: ObservableObject {
     public func attachScene(_ arView: ARView) {
         self.arView = arView
         sceneManager.createScene(in: arView)
+        // 合影用：把当前画面（含 AR 内容）拍成 UIImage。
+        snapshotProvider = { [weak arView] in arView?.snapshot() }
+    }
+
+    // MARK: - 合影
+
+    /// 抓当前 AR 画面并存进相册。失败原因都落到 toast/errorMessage，不让 UI 静默。
+    public func capturePhoto() {
+        guard let image = snapshotProvider?() else {
+            showToast("画面还没准备好，稍后再试")
+            return
+        }
+        isSavingPhoto = true
+        photoSaver.save(image) { [weak self] result in
+            // 真实实现（PhotoLibrarySaver）在后台队列回调，假实现在主线程同步回调。
+            // 两条路都收敛到 finishPhoto，测试不必等 RunLoop。
+            guard let self else { return }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { self.finishPhoto(result) }
+            } else {
+                Task { @MainActor in self.finishPhoto(result) }
+            }
+        }
+    }
+
+    private func finishPhoto(_ result: Result<Void, Error>) {
+        isSavingPhoto = false
+        switch result {
+        case .success:
+            showToast("已保存到相册")
+        case let .failure(error):
+            showToast("保存失败：\(error)")
+        }
+    }
+
+    /// Toast 只是 HUD 上的一句话，2 秒后自己消失。
+    public func showToast(_ text: String) {
+        toast = text
+        toastTimer?.invalidate()
+        toastTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.toast = nil }
+        }
     }
 
     /// 启动：检查可用性 → 装载模型 → 启动 AR 会话。

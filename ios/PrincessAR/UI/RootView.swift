@@ -22,10 +22,15 @@ public struct RootView: View {
             VStack {
                 topStatus
                 Spacer()
+                if let toast = viewModel.toast {
+                    toastBanner(toast)
+                        .padding(.bottom, 6)
+                }
                 bottomControls
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
+            .animation(.easeInOut(duration: 0.2), value: viewModel.toast)
 
             if viewModel.state == .loading {
                 LoadingOverlay(message: viewModel.statusMessage)
@@ -60,8 +65,7 @@ public struct RootView: View {
         .accessibilityIdentifier("statusBanner")
     }
 
-    private var statusIcon: String {
-        switch viewModel.state {
+    private var statusIcon: String {        switch viewModel.state {
         case .detecting: return "square.dashed"
         case .ready: return "hand.tap"
         case .dancing: return "music.note"
@@ -83,6 +87,11 @@ public struct RootView: View {
                               label: "音乐") {
                     viewModel.toggleMusic()
                 }
+                controlButton(systemName: "camera.fill", label: "合影") {
+                    viewModel.capturePhoto()
+                }
+                .disabled(viewModel.isSavingPhoto || viewModel.state == .loading)
+                .accessibilityIdentifier("photoButton")
                 controlButton(systemName: "list.bullet", label: "舞蹈") {
                     showsDancePicker = true
                 }
@@ -131,6 +140,19 @@ public struct RootView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(.ultraThinMaterial, in: Capsule())
+    }
+
+    /// 两秒后自动消失的一句话，不占常驻 HUD 空间。
+    private func toastBanner(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 13, weight: .semibold))
+            Text(text).font(.system(size: 13, weight: .medium))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .accessibilityIdentifier("toastBanner")
     }
 
     private func controlButton(systemName: String, label: String,
