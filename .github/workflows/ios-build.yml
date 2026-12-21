@@ -128,11 +128,16 @@ jobs:
           set -o pipefail
           rm -rf ui.xcresult screenshots-ui
           mkdir -p screenshots-ui
+          # runner 上偶发 "Timed out while loading Accessibility."（上一次就是因为这个红的，
+          # 不是我们断言的问题）。先确保模拟器真的起完，再让 xcodebuild 失败重跑一次。
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b || true
           xcodebuild test -project ios/PrincessAR.xcodeproj -scheme PrincessAR \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \
             -only-testing:PrincessAR-UITests \
             -resultBundlePath ui.xcresult \
+            -retry-tests-on-failure \
+            -test-repetition-relaunch-enabled YES \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee xcodebuild-uitest.log || true
           grep -q "TEST SUCCEEDED" xcodebuild-uitest.log
           xcrun xcresulttool export attachments --path ui.xcresult --output-path screenshots-ui || true
@@ -203,6 +208,29 @@ jobs:
           if distinct < 2:
               failures.append(
                   "all screenshots are byte-identical — nothing was actually interacted with"
+              )
+          # 第五条：光有"亮起来的 UI"不算有画面。去掉引导浮层的那些帧之后，
+          # 中央区域必须真的不是黑的——否则用户看到的就是"一块黑板加几个按钮"。
+          def centre_luma(path):
+              im = Image.open(path).convert("L")
+              w, h = im.size
+              box = (int(w * 0.2), int(h * 0.25), int(w * 0.8), int(h * 0.75))
+              crop = im.crop(box)
+              hist = crop.histogram()
+              total = sum(hist) or 1
+              return sum(i * n for i, n in enumerate(hist)) / total
+          # ui-01 还盖着引导浮层和弹窗，那一帧本来就亮，不能拿来当"有画面"的证据。
+          stage_paths = [
+              p for p in paths
+              if os.path.basename(p).startswith("ui-") and not os.path.basename(p).startswith("ui-01")
+          ]
+          lumas = {p: centre_luma(p) for p in stage_paths}
+          for p, luma in lumas.items():
+              print(f"centre luma {p} = {luma:.1f}")
+          if stage_paths and max(lumas.values()) < 18:
+              failures.append(
+                  f"every stage screenshot has a near-black centre (max luma "
+                  f"{max(lumas.values()):.1f}) — the stage never rendered anything"
               )
           if failures:
               print("\n".join(failures))
