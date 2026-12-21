@@ -276,13 +276,20 @@ def _build_horse(root, nodes):
         nostril.name = name
         _parent_to(nostril, head_pivot, (sx * 0.034, 0.295, -0.110), root)
     # 耳朵：锥体（不是小方块），略外张，立在额顶。
+    # 轮次 26：每只耳朵单独一根 pivot（`Horse_Ear_L/R`），网格改名 `Horse_EarMesh_L/R`
+    # 挂到 pivot 原点，旋转从网格搬到 pivot 上——App 才能让两只耳朵各自抖一下，
+    # 而且抖动是"绕 pivot 根部转"，不会像整体旋转那样把耳根拔离头顶。
     for sx, name in ((1, "Horse_Ear_L"), (-1, "Horse_Ear_R")):
+        ear_pivot = _empty(name, (sx * 0.055, -0.030, 0.105), root, size=0.06)
+        ear_pivot.parent = head_pivot
+        ear_pivot.matrix_parent_inverse = Matrix.Identity(4)
+        ear_pivot.rotation_euler = (-0.16, sx * 0.16, 0.0)
         bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.046, radius2=0.008, depth=0.145,
                                        location=(0, 0, 0))
-        ear = bpy.context.active_object
-        ear.name = name
-        _parent_to(ear, head_pivot, (sx * 0.055, -0.030, 0.105), root,
-                   rotation_euler=(-0.16, sx * 0.16, 0.0))
+        ear_mesh = bpy.context.active_object
+        ear_mesh.name = f"Horse_EarMesh_{'L' if sx > 0 else 'R'}"
+        _parent_to(ear_mesh, ear_pivot, (0, 0, 0), root)
+        nodes[name] = ear_pivot
     # 鬃毛：贴着脖子的背脊（薄楔形），从额后一直拖到肩；跟着脖子一切动。
     # 轮次 23：鬃毛单独挂一个 pivot（`Horse_Mane`），这样 App 可以让它比脖子
     # 慢半拍地晃（次级运动），而不是像一块焊死的板。
@@ -739,6 +746,16 @@ def build(report):
                  severity="error")
     report.check("wheels_stay_on_ground",
                  all(wheel.parent is None for wheel, _hub in wheels.values()),
+                 severity="error")
+    # 轮次 26：两只耳朵必须是挂在头上的 pivot，网格挂在 pivot 原点下。
+    report.check("horse_ears_are_pivots",
+                 all(getattr(nodes.get(n), "type", None) == "EMPTY"
+                     for n in ("Horse_Ear_L", "Horse_Ear_R"))
+                 and all(getattr(nodes[n], "parent", None) is nodes["Horse_Head"]
+                         for n in ("Horse_Ear_L", "Horse_Ear_R"))
+                 and all(bpy.data.objects.get(f"Horse_EarMesh_{s}") is not None
+                         and bpy.data.objects[f"Horse_EarMesh_{s}"].parent is nodes[f"Horse_Ear_{s}"]
+                         for s in ("L", "R")),
                  severity="error")
     # 轮次 18 的三条硬检查：车身必须是壳体（否则"窗洞"是假的）、窗洞要真的空、
     # 马必须有眼睛，否则又退回"方块头"。

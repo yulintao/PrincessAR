@@ -60,6 +60,13 @@ public struct HorseGeometry: Equatable, Sendable {
     /// 俯仰 → 尾梢抬角的耦合系数。马低头拉车时后躯抬高，尾巴会往上甩，
     /// 所以这里是"负俯仰 × 正系数"（符号已在 Blender 里量过顶点高度确认）。
     public var tailDroopCoupling: Float
+    /// 耳朵抽动的峰值角（弧度）与周期/脉宽（秒）。真实马匹不会一直抖耳，
+    /// 而是隔一两秒突然抽一下，所以用"窄脉冲"而不是正弦。
+    public var earFlickAmplitude: Float
+    public var earFlickPeriod: Float
+    public var earFlickWidth: Float
+    /// 右耳相位相对左耳的偏移（秒）：两只耳朵不会同时抽。
+    public var earFlickOffsetRight: Float
 
     public init(strideLength: Float = 1.15,
                 legAmplitude: Float = 0.34,
@@ -76,7 +83,11 @@ public struct HorseGeometry: Equatable, Sendable {
                 manePhaseLag: Float = 0.6,
                 tailTipAmplitude: Float = 0.35,
                 tailTipPhaseLag: Float = 0.45,
-                tailDroopCoupling: Float = 1.5) {
+                tailDroopCoupling: Float = 1.5,
+                earFlickAmplitude: Float = 0.22,
+                earFlickPeriod: Float = 1.9,
+                earFlickWidth: Float = 0.16,
+                earFlickOffsetRight: Float = 0.75) {
         self.strideLength = strideLength
         self.legAmplitude = legAmplitude
         self.kneeAmplitude = kneeAmplitude
@@ -93,6 +104,10 @@ public struct HorseGeometry: Equatable, Sendable {
         self.tailTipAmplitude = tailTipAmplitude
         self.tailTipPhaseLag = tailTipPhaseLag
         self.tailDroopCoupling = tailDroopCoupling
+        self.earFlickAmplitude = earFlickAmplitude
+        self.earFlickPeriod = earFlickPeriod
+        self.earFlickWidth = earFlickWidth
+        self.earFlickOffsetRight = earFlickOffsetRight
     }
 
     public static let blockout = HorseGeometry()
@@ -132,6 +147,10 @@ public struct HorsePose: Equatable, Sendable {
     public var tailTip: Float = 0
     /// 尾梢抬角（弧度，绕 X）：由马身俯仰耦合，低头拉车时尾巴往上送。
     public var tailDroop: Float = 0
+    /// 左耳抖一下的角（弧度，绕本地 Z）。多数时间是 0，偶尔快速抽一下。
+    public var earLeft: Float = 0
+    /// 右耳抖一下的角（弧度）。相位与左耳错开，不会两只一起抽。
+    public var earRight: Float = 0
 
     public static let rest = HorsePose(legFrontLeft: 0, legFrontRight: 0,
                                        legRearLeft: 0, legRearRight: 0,
@@ -141,7 +160,7 @@ public struct HorsePose: Equatable, Sendable {
                                        hoofFrontLeft: 0, hoofFrontRight: 0,
                                        hoofRearLeft: 0, hoofRearRight: 0,
                                        tail: 0, bodyLift: 0, bodyPitch: 0, mane: 0,
-                                       tailTip: 0, tailDroop: 0)
+                                       tailTip: 0, tailDroop: 0, earLeft: 0, earRight: 0)
 }
 
 public enum HorseGait {
@@ -186,11 +205,35 @@ public enum HorseGait {
         }
     }
 
+    /// 耳朵抽动：`time` 是入场开始后的秒数（不是距离——站着不动也会抖耳）。
+    /// 一个周期里只有 `earFlickWidth` 这么一小段有值，形状是半个正弦，
+    /// 所以观感是"抽一下"而不是"来回摆"。
+    public static func earFlick(time: Float, offset: Float,
+                                geometry: HorseGeometry = .blockout) -> Float {
+        let period = max(geometry.earFlickPeriod, 0.01)
+        let width = min(max(geometry.earFlickWidth, 0.001), period)
+        var cycle = (time + offset).truncatingRemainder(dividingBy: period)
+        if cycle < 0 { cycle += period }
+        guard cycle <= width else { return 0 }
+        return geometry.earFlickAmplitude * sin(.pi * cycle / width)
+    }
+
     /// 一帧马匹姿态。`speed` 由调用方按"这一帧走了多少米 ÷ 帧间隔"算出。
+    /// `time` 只驱动耳朵这类"与步态无关"的小动作。
     public static func pose(distance: Float, speed: Float,
-                            geometry: HorseGeometry = .blockout) -> HorsePose {
+                            geometry: HorseGeometry = .blockout,
+                            time: Float = 0) -> HorsePose {
+        let earLeft = earFlick(time: time, offset: 0, geometry: geometry)
+        let earRight = earFlick(time: time, offset: geometry.earFlickOffsetRight,
+                                geometry: geometry)
         let a = amplitude(speed: speed, geometry: geometry)
-        guard a > 0 else { return .rest }
+        guard a > 0 else {
+            // 站住时腿全归零，但耳朵照样会抽——马不是雕塑。
+            var rest = HorsePose.rest
+            rest.earLeft = earLeft
+            rest.earRight = earRight
+            return rest
+        }
         let p = phase(distance: distance, geometry: geometry)
         let kind = gait(speed: speed, geometry: geometry)
         let offsets = phaseOffsets(gait: kind)
@@ -245,7 +288,9 @@ public enum HorseGait {
             tailTip: geometry.tailTipAmplitude
                 * ratio
                 * sin(p - geometry.tailTipPhaseLag),
-            tailDroop: -pitch * geometry.tailDroopCoupling
+            tailDroop: -pitch * geometry.tailDroopCoupling,
+            earLeft: earLeft,
+            earRight: earRight
         )
     }
 }

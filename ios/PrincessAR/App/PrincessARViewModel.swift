@@ -465,7 +465,8 @@ public final class PrincessARViewModel: ObservableObject {
         pose.bodyLift = suspension.lift
         pose.bodyRoll = suspension.roll
         let horse = HorseGait.pose(distance: pose.distance, speed: speed,
-                                   geometry: horseGeometry)
+                                   geometry: horseGeometry,
+                                   time: Float(entranceMachine.timeInEntrance))
         carriage.apply(pose, horse: horse, origin: princessHomePosition)
 
         if let entity = princess.entity {

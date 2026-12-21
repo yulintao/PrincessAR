@@ -305,6 +305,36 @@ final class CarriageControllerTests: XCTestCase {
         assertOrientationMatchesBase("停稳后车厢必须回正")
     }
 
+    func testEarsArePivotsUnderTheHeadAndKeepTheirSpread() throws {
+        // 耳朵是 pivot，抽动叠在资源自带的"外张角"上——如果直接覆盖朝向，
+        // 耳朵会立正成一柱（近景一眼就能看出来）。这里用"相对静止朝向的差角"断言。
+        let controller = try loadOrSkip()
+        let root = try XCTUnwrap(controller.root)
+        let head = try XCTUnwrap(root.findEntity(named: CarriageNode.horseHead.rawValue))
+        let left = try XCTUnwrap(root.findEntity(named: CarriageNode.horseEarLeft.rawValue))
+        let right = try XCTUnwrap(root.findEntity(named: CarriageNode.horseEarRight.rawValue))
+        XCTAssertEqual(left.parent?.name, head.name, "耳朵必须挂在头上")
+        XCTAssertEqual(right.parent?.name, head.name)
+        let leftBase = left.orientation
+        let rightBase = right.orientation
+        XCTAssertGreaterThan(abs(simd_length(leftBase.imag)), 0, "资源里耳朵应自带外张角")
+        XCTAssertGreaterThan(abs(simd_length(rightBase.imag)), 0)
+
+        var pose = HorsePose.rest
+        pose.earLeft = 0.2
+        controller.apply(.rest, horse: pose)
+        let leftDelta = leftBase.inverse * left.orientation
+        XCTAssertEqual(abs(leftDelta.angle), 0.2, accuracy: 1e-3,
+                       "抽动角必须叠加在静止朝向上")
+        XCTAssertEqual(abs((rightBase.inverse * right.orientation).angle), 0, accuracy: 1e-3,
+                       "右耳不该跟着左耳动")
+
+        controller.apply(.rest)
+        let backDelta = leftBase.inverse * left.orientation
+        XCTAssertEqual(abs(backDelta.angle), 0, accuracy: 1e-3,
+                       "静止姿势要把耳朵放回外张角")
+    }
+
     func testEveryHoofMeshExists() throws {
         // 蹄没有自己的契约节点（它是膝下的网格），所以这里按实体名逐个确认，
         // 免得哪天改了导出脚本、App 的找平动画静默失效。

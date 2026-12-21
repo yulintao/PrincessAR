@@ -300,6 +300,49 @@ final class HorseGaitTests: XCTestCase {
         }
     }
 
+    func testEarsFlickIndependentlyAndRarely() {
+        // 耳朵不是正弦：一个周期里只有很窄的一段有值，观感才是"抽一下"。
+        let width = geometry.earFlickWidth
+        let leftPeak = HorseGait.earFlick(time: width / 2, offset: 0, geometry: geometry)
+        XCTAssertEqual(leftPeak, geometry.earFlickAmplitude, accuracy: 1e-5, "脉冲顶点应是满幅")
+        // 同一时刻右耳（相位偏移 0.75 s）还在静默。
+        let rightAtLeftPeak = HorseGait.earFlick(time: width / 2,
+                                                offset: geometry.earFlickOffsetRight,
+                                                geometry: geometry)
+        XCTAssertEqual(rightAtLeftPeak, 0, "两只耳朵不能同时抽")
+
+        // 一个周期里"在动"的比例必须很小（脉宽 0.16 s / 周期 1.9 s）。
+        var active = 0
+        let samples = 190
+        for step in 0..<samples {
+            let t = Float(step) / Float(samples) * geometry.earFlickPeriod
+            if HorseGait.earFlick(time: t, offset: 0, geometry: geometry) > 1e-4 { active += 1 }
+        }
+        XCTAssertLessThan(Float(active) / Float(samples), 0.15, "耳朵不能一直在抖")
+
+        // 周期性：t 与 t + period 完全一样（否则时间推进久了会漂）。
+        for step in 0...10 {
+            let t = Float(step) * 0.13
+            XCTAssertEqual(HorseGait.earFlick(time: t, offset: 0, geometry: geometry),
+                           HorseGait.earFlick(time: t + geometry.earFlickPeriod,
+                                              offset: 0, geometry: geometry),
+                           accuracy: 1e-5)
+        }
+    }
+
+    func testEarsStillFlickWhenTheHorseStandsStill() {
+        // 站住时四条腿必须归零，但耳朵照样会抽——马不是雕塑。
+        let resting = HorseGait.pose(distance: 0, speed: 0, geometry: geometry, time: 0.08)
+        XCTAssertEqual(resting.legFrontLeft, 0)
+        XCTAssertEqual(resting.tail, 0)
+        XCTAssertGreaterThan(resting.earLeft, 0, "静止时耳朵仍应抽动")
+        XCTAssertEqual(resting.earRight, 0)
+
+        let quiet = HorseGait.pose(distance: 0, speed: 0, geometry: geometry, time: 1.2)
+        XCTAssertEqual(quiet.earLeft, 0)
+        XCTAssertEqual(quiet.earRight, 0)
+    }
+
     func testSmootherApproachesTargetMonotonically() {
         // 加速段：每帧都往上走、绝不越过目标，1 秒后基本贴住目标速度。
         var smoother = HorseSpeedSmoother(tau: 0.35)

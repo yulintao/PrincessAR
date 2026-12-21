@@ -38,6 +38,9 @@ public enum CarriageNode: String, CaseIterable {
     case horseMane = "Horse_Mane"
     // 尾梢 pivot：挂在上半段尾巴末端，比根段甩得更大更晚，并随俯仰抬起。
     case horseTailTip = "Horse_Tail_2"
+    // 两只耳朵各一根 pivot（挂在头上）：抽动是绕耳根转，不会把耳根拔离头顶。
+    case horseEarLeft = "Horse_Ear_L"
+    case horseEarRight = "Horse_Ear_R"
     // 马身：整匹马的躯干 pivot（make_carriage.py 里是 EMPTY，躯干/脖子/头/尾/鞍毯
     // 都挂在它下面）。写它的 Y 位移就是"马身上下起伏"，四条腿留在原地踩地。
     case horseBody = "Horse_Body"
@@ -96,6 +99,9 @@ public final class CarriageController {
     private var carriageBodyBase: SIMD3<Float>?
     private var carriageBodyUpLocal = SIMD3<Float>(0, 1, 0)
     private var carriageBodyBaseOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+    /// 两只耳朵的静止朝向：原资源里耳朵本身带外张角，抽动要在这个静帧上叠加，
+    /// 直接写角度会把外张角抹掉（耳朵会立正成一柱）。
+    private var earBaseOrientations: [String: simd_quatf] = [:]
     public let bundle: Bundle
     public let geometry: CarriageGeometry
 
@@ -135,6 +141,12 @@ public final class CarriageController {
         carriageBodyUpLocal = cabin?.parent?.convert(direction: SIMD3<Float>(0, 1, 0), from: nil)
             ?? SIMD3<Float>(0, 1, 0)
         carriageBodyBaseOrientation = cabin?.orientation ?? simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+        earBaseOrientations = [:]
+        for node in [CarriageNode.horseEarLeft, .horseEarRight] {
+            if let ear = entity.findEntity(named: node.rawValue) {
+                earBaseOrientations[node.rawValue] = ear.orientation
+            }
+        }
         return entity
     }
 
@@ -145,6 +157,7 @@ public final class CarriageController {
         horseBodyBaseOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
         carriageBodyBase = nil
         carriageBodyBaseOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+        earBaseOrientations = [:]
     }
 
     /// 应用一帧姿态。`origin` 是停车点在父坐标系里的位置。
@@ -254,6 +267,15 @@ public final class CarriageController {
             let swing = simd_quatf(angle: horse.tailTip, axis: SIMD3<Float>(0, 0, 1))
             let droop = simd_quatf(angle: horse.tailDroop, axis: xAxis)
             tip.orientation = swing * droop
+        }
+        // 耳朵：静止朝向 × 绕本地 Z 的抽动角。叠加而不是覆盖，否则资源里那点
+        // 外张角会被抹掉，两只耳朵会立成一根柱子。
+        for (node, flick) in [(CarriageNode.horseEarLeft, horse.earLeft),
+                              (.horseEarRight, horse.earRight)] {
+            guard let ear = root.findEntity(named: node.rawValue),
+                  let base = earBaseOrientations[node.rawValue] else { continue }
+            ear.orientation = base
+                * simd_quatf(angle: flick, axis: SIMD3<Float>(0, 0, 1))
         }
     }
 
