@@ -149,6 +149,14 @@ public final class CarriageController {
             case .rearRight: return horse.kneeRearRight
             }
         }
+        func hoofAngle(_ leg: HorseLeg) -> Float {
+            switch leg {
+            case .frontLeft: return horse.hoofFrontLeft
+            case .frontRight: return horse.hoofFrontRight
+            case .rearLeft: return horse.hoofRearLeft
+            case .rearRight: return horse.hoofRearRight
+            }
+        }
 
         for node in CarriageNode.allCases where node.isHorseJoint {
             guard let entity = root.findEntity(named: node.rawValue) else { continue }
@@ -161,6 +169,17 @@ public final class CarriageController {
         if let neck = root.findEntity(named: CarriageNode.horseNeck.rawValue) {
             neck.orientation = simd_quatf(angle: horse.neck, axis: xAxis)
         }
+        // 点头：头 pivot 挂在脖子下，绕同一条本地 X 轴转，所以"脖子抬 + 头点"
+        // 会叠加成一个自然的点头，而不是互相对抗。
+        if let head = root.findEntity(named: CarriageNode.horseHead.rawValue) {
+            head.orientation = simd_quatf(angle: horse.head, axis: xAxis)
+        }
+        // 蹄子没有独立 pivot（它是膝下的网格），所以直接按实体名抓这四块蹄，
+        // 让它们绕自己的中心反转——落地时保持平贴，而不是永远跟着小腿斜着。
+        for leg in HorseLeg.allCases {
+            guard let hoof = root.findEntity(named: Self.hoofEntityName(leg)) else { continue }
+            hoof.orientation = simd_quatf(angle: hoofAngle(leg), axis: xAxis)
+        }
         // 尾巴住在 Z 轴上：绕 Z 摆才能左右甩，而不是前后抬。
         if let tail = root.findEntity(named: CarriageNode.horseTail.rawValue) {
             tail.orientation = simd_quatf(angle: horse.tail, axis: SIMD3<Float>(0, 0, 1))
@@ -170,6 +189,17 @@ public final class CarriageController {
     /// 隐藏 / 显示整辆马车（重置与打断时用）。
     public func setHidden(_ hidden: Bool) {
         root?.isEnabled = !hidden
+    }
+
+    /// 蹄子网格在 USDZ 里的实体名：`make_carriage.py` 里蹄叫 `{腿名}_Hoof`，
+    /// 腿名是 `Horse_Leg_FL` 这类，所以拼出来就是 `Horse_Leg_FL_Hoof`。
+    static func hoofEntityName(_ leg: HorseLeg) -> String {
+        switch leg {
+        case .frontLeft: return "Horse_Leg_FL_Hoof"
+        case .frontRight: return "Horse_Leg_FR_Hoof"
+        case .rearLeft: return "Horse_Leg_RL_Hoof"
+        case .rearRight: return "Horse_Leg_RR_Hoof"
+        }
     }
 
     public enum CarriageError: Error, CustomStringConvertible {

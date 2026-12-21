@@ -84,7 +84,10 @@ final class CarriageControllerTests: XCTestCase {
                               legRearLeft: -0.3, legRearRight: 0.3,
                               kneeFrontLeft: -0.5, kneeFrontRight: 0,
                               kneeRearLeft: 0, kneeRearRight: -0.5,
-                              neck: 0.05, tail: 0.08)
+                              neck: 0.05, head: 0.06,
+                              hoofFrontLeft: 0.17, hoofFrontRight: -0.17,
+                              hoofRearLeft: -0.17, hoofRearRight: 0.17,
+                              tail: 0.08)
         controller.apply(pose, horse: horse, origin: .zero)
         XCTAssertEqual(abs(leg.orientation.angle), 0.3, accuracy: 1e-4,
                        "马腿必须按 HorsePose 摆动")
@@ -92,11 +95,33 @@ final class CarriageControllerTests: XCTestCase {
                        "马膝必须按 HorsePose 折起来")
         XCTAssertEqual(abs(tail.orientation.angle), 0.08, accuracy: 1e-4)
 
+        // 头 pivot 与蹄网格都要被写进去，否则"点头 / 蹄找平"只是纸面上的数字。
+        let head = try XCTUnwrap(root.findEntity(named: CarriageNode.horseHead.rawValue))
+        XCTAssertEqual(abs(head.orientation.angle), 0.06, accuracy: 1e-4,
+                       "头必须按 HorsePose.head 点头")
+        let hoof = try XCTUnwrap(root.findEntity(named: "Horse_Leg_FL_Hoof"),
+                                 "蹄网格 Horse_Leg_FL_Hoof 必须存在")
+        XCTAssertEqual(abs(hoof.orientation.angle), 0.17, accuracy: 1e-4,
+                       "蹄必须按找平角反转")
+
         // 停稳后必须回到站立姿势，否则马会静止在原地踏步。
         controller.apply(pose, horse: .rest, origin: .zero)
         XCTAssertEqual(abs(leg.orientation.angle), 0, accuracy: 1e-4)
         XCTAssertEqual(abs(knee.orientation.angle), 0, accuracy: 1e-4)
         XCTAssertEqual(abs(tail.orientation.angle), 0, accuracy: 1e-4)
+        XCTAssertEqual(abs(head.orientation.angle), 0, accuracy: 1e-4)
+        XCTAssertEqual(abs(hoof.orientation.angle), 0, accuracy: 1e-4)
+    }
+
+    func testEveryHoofMeshExists() throws {
+        // 蹄没有自己的契约节点（它是膝下的网格），所以这里按实体名逐个确认，
+        // 免得哪天改了导出脚本、App 的找平动画静默失效。
+        let controller = try loadOrSkip()
+        let root = try XCTUnwrap(controller.root)
+        for leg in HorseLeg.allCases {
+            XCTAssertNotNil(root.findEntity(named: CarriageController.hoofEntityName(leg)),
+                            "缺少蹄网格 \(CarriageController.hoofEntityName(leg))")
+        }
     }
 
     func testEveryHorseJointHasAnEntity() throws {

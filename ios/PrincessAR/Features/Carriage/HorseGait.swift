@@ -36,19 +36,27 @@ public struct HorseGeometry: Equatable, Sendable {
     public var walkTrotSpeed: Float
     /// 慢步的摆幅系数：慢步本来就比小跑幅度小。
     public var walkAmplitudeFactor: Float
+    /// 蹄子的"找平"系数：蹄相对小腿反转多少，才能在世界里保持贴地。
+    public var hoofCompensation: Float
+    /// 点头幅度系数（相对摆幅）：每迈一步点一次头。
+    public var headNodFactor: Float
 
     public init(strideLength: Float = 1.15,
                 legAmplitude: Float = 0.34,
                 kneeAmplitude: Float = 0.55,
                 nominalSpeed: Float = 1.4,
                 walkTrotSpeed: Float = 0.85,
-                walkAmplitudeFactor: Float = 0.62) {
+                walkAmplitudeFactor: Float = 0.62,
+                hoofCompensation: Float = 0.85,
+                headNodFactor: Float = 0.12) {
         self.strideLength = strideLength
         self.legAmplitude = legAmplitude
         self.kneeAmplitude = kneeAmplitude
         self.nominalSpeed = nominalSpeed
         self.walkTrotSpeed = walkTrotSpeed
         self.walkAmplitudeFactor = walkAmplitudeFactor
+        self.hoofCompensation = hoofCompensation
+        self.headNodFactor = headNodFactor
     }
 
     public static let blockout = HorseGeometry()
@@ -66,6 +74,14 @@ public struct HorsePose: Equatable, Sendable {
     public var kneeRearRight: Float
     /// 颈部俯仰（跟随速度，读出"用力拉车"的感觉）。
     public var neck: Float
+    /// 头部点头：每落一次蹄点一次头（2 拍/周期），比脖子快一倍。
+    public var head: Float = 0
+    /// 蹄子的"找平"角：蹄相对小腿反转，抵消腿+膝的旋转，落地那半圈才不像
+    /// "帽檐插在木棍上"。正值 = 蹄尖向下压。
+    public var hoofFrontLeft: Float = 0
+    public var hoofFrontRight: Float = 0
+    public var hoofRearLeft: Float = 0
+    public var hoofRearRight: Float = 0
     /// 尾巴左右摆。
     public var tail: Float
 
@@ -73,7 +89,10 @@ public struct HorsePose: Equatable, Sendable {
                                        legRearLeft: 0, legRearRight: 0,
                                        kneeFrontLeft: 0, kneeFrontRight: 0,
                                        kneeRearLeft: 0, kneeRearRight: 0,
-                                       neck: 0, tail: 0)
+                                       neck: 0, head: 0,
+                                       hoofFrontLeft: 0, hoofFrontRight: 0,
+                                       hoofRearLeft: 0, hoofRearRight: 0,
+                                       tail: 0)
 }
 
 public enum HorseGait {
@@ -135,6 +154,11 @@ public enum HorseGait {
             let swing = max(0, sin(p + offset))
             return -kneeAmp * swing
         }
+        // 找平：蹄在世界里的姿态 = 腿角 + 膝角 + 蹄自身角，所以给它一个反向量，
+        // 只抵消 85%（留一点"蹄跟着腿翻"的自然感，全抵消会显得像钉死的）。
+        func hoofAngle(_ offset: Float) -> Float {
+            return -(legAngle(offset) + kneeAngle(offset)) * geometry.hoofCompensation
+        }
 
         return HorsePose(
             legFrontLeft: legAngle(offsets.frontLeft),
@@ -146,6 +170,11 @@ public enum HorseGait {
             kneeRearLeft: kneeAngle(offsets.rearLeft),
             kneeRearRight: kneeAngle(offsets.rearRight),
             neck: a * 0.18 * sin(2 * p),
+            head: a * geometry.headNodFactor * sin(2 * p),
+            hoofFrontLeft: hoofAngle(offsets.frontLeft),
+            hoofFrontRight: hoofAngle(offsets.frontRight),
+            hoofRearLeft: hoofAngle(offsets.rearLeft),
+            hoofRearRight: hoofAngle(offsets.rearRight),
             tail: a * 0.25 * sin(p)
         )
     }

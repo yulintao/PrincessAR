@@ -117,4 +117,44 @@ final class HorseGaitTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(pose.kneeFrontLeft, -geometry.kneeAmplitude - 1e-5)
         }
     }
+
+    func testHoofCancelsLegAndKneeRotation() {
+        // 蹄子找平：蹄角 ≈ -(腿角 + 膝角) × 系数。所以"腿抬起来 + 膝折下去"
+        // 两笔互相抵消，落地那一刻蹄面才接近水平，不会像斜插的帽子。
+        for step in 0...11 {
+            let distance = geometry.strideLength * Float(step) / 12
+            let pose = HorseGait.pose(distance: distance, speed: geometry.nominalSpeed,
+                                      geometry: geometry)
+            let expected = -(pose.legFrontLeft + pose.kneeFrontLeft) * geometry.hoofCompensation
+            XCTAssertEqual(pose.hoofFrontLeft, expected, accuracy: 1e-5)
+            let expectedRear = -(pose.legRearRight + pose.kneeRearRight) * geometry.hoofCompensation
+            XCTAssertEqual(pose.hoofRearRight, expectedRear, accuracy: 1e-5)
+        }
+        // 站着不动时蹄角必须是 0（否则马站在地上蹄子还是歪的）。
+        XCTAssertEqual(HorseGait.pose(distance: 1.2, speed: 0, geometry: geometry), HorsePose.rest)
+    }
+
+    func testHoofStaysFlatWhileStandingHalfOfTheStride() {
+        // 后蹬半圈膝是伸直的，腿角最大 → 蹄角应当是正的（蹄尖压向地面），
+        // 这样蹄面才不会跟着腿往前翘。
+        let pose = HorseGait.pose(distance: geometry.strideLength * 0.75,
+                                  speed: geometry.nominalSpeed, geometry: geometry)
+        XCTAssertLessThan(pose.legFrontLeft, 0, "四分之三周期处前左腿应当在后蹬位置")
+        XCTAssertEqual(pose.kneeFrontLeft, 0, accuracy: 1e-6)
+        XCTAssertGreaterThan(pose.hoofFrontLeft, 0, "后蹬时蹄要找平，蹄尖向下")
+    }
+
+    func testHeadNodsTwicePerStride() {
+        // 点头频率是腿的一倍（每落一次蹄点一次），且幅度按 headNodFactor 缩放。
+        for step in 0...11 {
+            let distance = geometry.strideLength * Float(step) / 12
+            let pose = HorseGait.pose(distance: distance, speed: geometry.nominalSpeed,
+                                      geometry: geometry)
+            let expected = HorseGait.amplitude(speed: geometry.nominalSpeed, geometry: geometry)
+                * geometry.headNodFactor * sin(2 * HorseGait.phase(distance: distance, geometry: geometry))
+            XCTAssertEqual(pose.head, expected, accuracy: 1e-5)
+            XCTAssertLessThanOrEqual(abs(pose.head),
+                                     geometry.legAmplitude * geometry.headNodFactor + 1e-5)
+        }
+    }
 }
