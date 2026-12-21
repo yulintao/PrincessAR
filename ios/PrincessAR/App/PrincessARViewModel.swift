@@ -51,7 +51,7 @@ public final class PrincessARViewModel: ObservableObject {
     private var entranceTimer: Timer?
     private var toastTimer: Timer?
     /// 由 ARContainerView 在挂载 ARView 时注入；测试里可以塞一个假的返回图。
-    var snapshotProvider: (() -> UIImage?)?
+    var snapshotProvider: ((@escaping (UIImage?) -> Void) -> Void)?
     /// 写相册的真实实现在真机才可用，测试里换成假 writer。
     var photoSaver: PhotoLibrarySaving = PhotoLibrarySaver()
     private var princessHomePosition: SIMD3<Float> = .zero
@@ -140,29 +140,52 @@ public final class PrincessARViewModel: ObservableObject {
         self.arView = arView
         sceneManager.createScene(in: arView)
         // 合影用：把当前画面（含 AR 内容）拍成 UIImage。
-        snapshotProvider = { [weak arView] () -> UIImage? in
-            guard let arView else { return nil }
-            return arView.snapshot()
+        // iOS 17 的 ARView 只有异步快照 `snapshot(saveToHDR:completion:)`，
+        // 没有同步版本，所以这里包一层改成回调形式。
+        snapshotProvider = { [weak arView] completion in
+            guard let arView else {
+                completion(nil)
+                return
+            }
+            arView.snapshot(saveToHDR: false) { image in
+                completion(image)
+            }
         }
     }
 
     // MARK: - 合影
 
-    /// 抓当前 AR 画面并存进相册。失败原因都落到 toast/errorMessage，不让 UI 静默。
+    /// 抓当前 AR 画面并存进相册。失败原因都落到 toast，不让 UI 静默。
     public func capturePhoto() {
-        guard let image = snapshotProvider?() else {
+        guard let provider = snapshotProvider else {
             showToast("画面还没准备好，稍后再试")
             return
         }
         isSavingPhoto = true
-        photoSaver.save(image) { [weak self] result in
-            // 真实实现（PhotoLibrarySaver）在后台队列回调，假实现在主线程同步回调。
-            // 两条路都收敛到 finishPhoto，测试不必等 RunLoop。
-            guard let self else { return }
+        provider { [weak self] image in
+            // 快照回调可能来自渲染线程，统一收回主线程。
+            let apply = { [weak self] in
+                guard let self else { return }
+                guard let image else {
+                    self.isSavingPhoto = false
+                    self.showToast("画面还没准备好，稍后再试")
+                    return
+                }
+                self.photoSaver.save(image) { [weak self] result in
+                    // 真实实现（PhotoLibrarySaver）在后台队列回调，
+                    // 假实现在主线程同步回调，两条路都收敛到 finishPhoto。
+                    guard let self else { return }
+                    if Thread.isMainThread {
+                        MainActor.assumeIsolated { self.finishPhoto(result) }
+                    } else {
+                        Task { @MainActor in self.finishPhoto(result) }
+                    }
+                }
+            }
             if Thread.isMainThread {
-                MainActor.assumeIsolated { self.finishPhoto(result) }
+                MainActor.assumeIsolated { apply() }
             } else {
-                Task { @MainActor in self.finishPhoto(result) }
+                Task { @MainActor in apply() }
             }
         }
     }

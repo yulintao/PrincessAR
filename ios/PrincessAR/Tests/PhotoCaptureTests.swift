@@ -48,7 +48,7 @@ final class PhotoCaptureTests: XCTestCase {
     func testCaptureSavesAndToasts() {
         let (viewModel, saver) = makeViewModel()
         let image = onePixelImage()
-        viewModel.snapshotProvider = { image }
+        viewModel.snapshotProvider = { completion in completion(image) }
         viewModel.capturePhoto()
         XCTAssertEqual(saver.saved.count, 1)
         XCTAssertEqual(saver.saved.first?.size, image.size)
@@ -56,11 +56,21 @@ final class PhotoCaptureTests: XCTestCase {
         XCTAssertFalse(viewModel.isSavingPhoto, "回调后必须把 isSavingPhoto 关掉，否则按钮一直灰")
     }
 
+    func testCaptureWithEmptySnapshotShowsHint() {
+        // 快照失败（返回 nil）也要给提示，并且不能把按钮卡在 loading。
+        let (viewModel, saver) = makeViewModel()
+        viewModel.snapshotProvider = { completion in completion(nil) }
+        viewModel.capturePhoto()
+        XCTAssertTrue(saver.saved.isEmpty)
+        XCTAssertEqual(viewModel.toast, "画面还没准备好，稍后再试")
+        XCTAssertFalse(viewModel.isSavingPhoto)
+    }
+
     func testCaptureFailureReportsReason() {
         struct Boom: Error, CustomStringConvertible { var description: String { "boom" } }
         let (viewModel, saver) = makeViewModel()
         saver.result = .failure(Boom())
-        viewModel.snapshotProvider = { UIImage() }
+        viewModel.snapshotProvider = { completion in completion(UIImage()) }
         viewModel.capturePhoto()
         XCTAssertEqual(viewModel.toast, "保存失败：boom")
         XCTAssertFalse(viewModel.isSavingPhoto)
