@@ -1258,3 +1258,86 @@ X 旋转后，尾梢最低点 z 从 0.5639 升到 0.5775，即**正角 = 抬高*
 
 
 
+
+## 轮次 27：灯笼会呼吸（但自发光强度没落地）
+
+- 目标：车厢两侧挂的灯笼不能是"死灯"，得有点呼吸感。
+- 几何：没改模型（灯笼本来就是 `Lantern_L/R` 两个实体），只加 iOS 侧参数。
+- `CarriageGeometry`：`lanternPulsePeriod = 3.2`、`lanternPhaseOffset = 0.9`、`lanternScaleDepth = 0.05`。
+- `CarriagePose` 新增 `lanternLeft / lanternRight`（默认 1.0，表示"原亮度"）。
+- `CarriageMotion.lanternGlow(time:offsetSeconds:)`：
+  `clamp(0.25 + 0.75 * (0.5 + 0.5 * sin(2πt / period)) + 0.06 * sin(11.3t + 3.1 * offset), 0, 1)`
+  ——一条慢正弦（呼吸）叠一条快正弦（灯芯抖动），两只灯笼用 `offsetSeconds` 错相位。
+- 控制器：`lanternBaseScales` 记下原尺寸，`scale = base × (1 + 0.05 × glow)`，重复 apply 不累加。
+- `PrincessARViewModel`：`tickEntrance` 里回填两只灯笼的 glow。
+
+### 一次真实的失败（已如实保留）
+
+自发光**没有**实现。iOS 17 SDK 的 `PhysicallyBasedMaterial` 没有可写的 `emissive.intensity`
+（编译期直接报 `value of type 'PhysicallyBasedMaterial' has no member 'emissive'`），
+中间还错认过一次 `Entity` 有 `.model`（那其实是 `ModelEntity` 的成员）。
+最终 `applyLanternGlow` 退化成 no-op（函数体只剩 `_ = glow; _ = lantern`），
+**当前只有 5% 的缩放呼吸在生效，亮度不变**。这条限制写进了代码注释和本节，没有粉饰。
+
+### 验证
+
+- 远程 GitHub Actions：提交 `196dae5` → run `50771451430` success，
+  `Executed 137 tests, with 1 test skipped and 0 failures`。
+- 中间红过一次（`dcad948`），就是上面那个 `emissive` 编译错误。
+
+### 新增的 3 条测试
+
+1. `testLanternsBreatheAsymmetrically`：两只灯笼相位错开、值域被 clamp 在 [0,1]、周期处自相同。
+2. `testPoseCarriesTheLanternGlowFromTime`：`pose(...)` 会把时间换算成两只灯笼的 glow。
+3. `testLanternsGlowAndLeanWithoutStacking`（控制器）：给 `lanternLeft` 写值后缩放按 base 叠加、重复 apply 不累乘、`.rest` 回原尺寸。
+
+### 仍然不算完整
+
+- 亮度/自发光没落地，只有缩放；夜间场景下灯笼看起来不会"发亮"。
+- 呼吸是纯时间驱动，不跟入场阶段（还在行进时也在呼吸，没有"停稳才点亮"的过渡）。
+
+## 轮次 28：在 GitHub Actions 上把 App 跑起来并截图
+
+- 目标：不接受"单测绿 = 能用"，要在 macOS runner 上真的把包装进模拟器、启动、截屏。
+- `.github/workflows/ios-build.yml` 新增三步：
+  1. `Launch in simulator and capture screenshots`：`simctl boot` → `bootstatus -b` →
+     `status_bar override`（时间 9:41、满电、满信号）→ `install` → `launch com.princessar.app` →
+     3 s 抓 `01-launch.png` → 再 5 s 抓 `02-settled.png` → `terminate` → 冷启动 → 6 s 抓 `03-relaunch.png`。
+  2. `Verify the screenshots are real frames`：尺寸 + 唯一颜色数 + 存在亮点像素，挡"截了张黑图也算绿"。
+  3. `Upload screenshots`：artifact `princessar-screenshots`。
+- run `50772841006`：build / test / 打包 / 截图三步全绿，artifact 出了三张 **1080×2400** 的真实截图。
+
+### 截图上实际是什么
+
+- 顶部状态栏 9:41、满电；一句 toast「AR 出了点问题」。
+- 中间引导浮层「✦ 公主 AR 怎么玩 / 点地面放置公主 + 开始按钮」。
+- 其上叠一个系统风格弹窗「AR 暂时不可用：AR unavailable: unsupportedDevice」，
+  两个按钮「知道了 / 重试」。
+- 底部 HUD 四键：重置、音乐、合影、舞蹈。
+
+结论：**模拟器没有 ARKit 时，App 不崩、不白屏，走兜底分支并把原因显示出来**。
+这是"兜底 UI 有画面证据"的第一次，但它不是 AR 验收。
+
+### 这一轮的红点（判据错，不是画面错）
+
+`Verify the screenshots are real frames` 判 failure。三张图本身是真实画面（逐张看过），
+错的是我写的判据：模拟器里 AR 相机流本来就是黑的，真实画面就是"大面积黑 + 亮起来的 UI"，
+用"方差/平均亮度"判平图必然误杀；另外 macos runner 上大概率没有 Pillow。
+
+修复（`pip install pillow` + 改成"尺寸 / 唯一颜色数 / 亮点像素"三条硬判据）已经写完，
+但**没能推上去**：这个仓库的 gh 令牌只有 `repo` 权限，GitHub 拒绝任何涉及
+`.github/workflows/` 路径的写入（`without 'workflow' scope`），
+而本地 ssh 走的是用户自己的 socks 代理，代理此刻没起。
+修复提交暂存在分支 `ci-fix-workflow-gate`，等权限/网络恢复后合回 main。
+
+### 环境事故
+
+编辑工作流的那次 Edit 返回"执行环境已离线、结果未确认"，随后 `manage_environment`
+确认 Windows 环境 `offline`、只能切到云主机（那边没有仓库、gh 未登录），所以那次修改
+当时没落地；本轮环境恢复后已重新改好并提交。
+
+### 仍然不算完整
+
+- 交付物是**模拟器 `.app` 包**，不是签名 `.ipa`；真机安装仍需 Mac + Xcode 自动签名（见 `docs/deployment.md` §5）。
+- 真机 AR（平面检测、0.6 比例、漂移、手势体感、入场观感、HUD 遮挡、音频淡变、相册写入）依然零验收。
+- 截图只覆盖"启动 + 兜底弹窗"这一态；还没有"点掉弹窗后进 AR 视图""放置公主""点击跳舞"这些交互态的画面证据。

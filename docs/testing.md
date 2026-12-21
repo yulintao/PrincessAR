@@ -7,7 +7,8 @@
 | 解析单元 | pytest | `tests/python/` | ✅ |
 | 授权/清单门禁 | pytest + `validate_assets.py` | `tests/python/test_license_registry.py` | ✅ |
 | 流水线集成 | `scripts/convert_assets.py`（真实 Blender 无头） | 报告 `assets/intermediate/reports/` | ✅ |
-| iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ✅ GitHub Actions macos runner（134 条，1 条真机用例 skip） |
+| iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ✅ GitHub Actions macos runner（137 条，1 条真机用例 skip） |
+| iOS 模拟器实跑 | simctl 截图 | `.github/workflows/ios-build.yml` | ⚠️ 能在 runner 上装包启动并截三帧；但只证明兜底 UI，不等于 AR |
 | 真机验收 | 手工清单 + 日志 | `docs/testing.md` 第 5 节 | ❌ 需 iPhone |
 
 ## 2. Python 测试（当前 45 项全绿）
@@ -80,7 +81,7 @@ e:\ProgramData\miniconda3\python.exe scripts\convert_assets.py `
 | `Tests/PrincessControllerTests.swift` | 未装载时播动作报错、缩放夹紧 0.5–2.0、绕 Y 轴旋转累加、reset、舞蹈过渡、卸载清状态 | 7 |
 | `Tests/ARSessionTests.swift` | `ARAvailabilityEvaluator` 五态矩阵、不可用时 `startSession` 抛错、pause 幂等、错误广播、配置含 horizontal | 8（含 1 条真机 skip） |
 | `Tests/CarriageMotionTests.swift` | 马车运动学纯函数：行程比例单调且 approach 恰好吃 75%、缓出使末段推进变小（不硬刹）、到站位移归零且 `isParked`、车轮转角 = 行程/半径、车门只在 doorOpening 之后开且打断即关门、下车位移起于车门止于站位（结束归零）；悬挂：静止时 lift/roll 为 0、行驶中 lift 只向下且有界、roll 有界且在摆、半速幅度更小、`pose(speed:)` 与 `suspension(...)` 相位一致 | 8 |
-| `Tests/CarriageControllerTests.swift` | 马车资源契约：27 个节点（Body/Roof/Wheel_FL..RR/Door/**Horse_Body**/**Horse_Mane**/Horse_Neck/Head/Leg_FL..RR/**Knee_FL..RR**/Tail/**Horse_Tail_2**/**Horse_Ear_L/R**）必须都在；拿公主模型冒充马车必须报 `nodesMissing` 而不是静默通过；apply 后车轮/车门真的被旋转、`.rest` 能回零；`setHidden` 与 `unload` 生效；给马写入 HorsePose 后马腿与尾巴真的转到对应角度、回静止姿势归零；`Horse_Body` 按 `bodyLift` 在**世界竖直方向**下沉 0.02 m、水平零漂移、腿不动、重复应用不累加；俯仰不叠加、轴水平、腿不动、复位；鬃毛 pivot 存在、挂脖子、摆动、归零；尾梢 pivot 存在、挂在尾巴下、能单独左右甩与抬角、归零；车厢悬挂只动车壳——`Body` 在世界里竖直下沉、水平零漂移、车轮不动、侧倾写进朝向、重复应用不累加、`.rest` 回位回正；两只耳朵是挂在头下的 pivot、自带外张角、抽动叠加而不覆盖、右耳不跟左耳、`.rest` 回外张角 | 13 |
+| `Tests/CarriageControllerTests.swift` | 马车资源契约：29 个节点（Body/Roof/Wheel_FL..RR/Door/**Horse_Body**/**Horse_Mane**/Horse_Neck/Head/Leg_FL..RR/**Knee_FL..RR**/Tail/**Horse_Tail_2**/**Horse_Ear_L/R**/**Lantern_L/R**）必须都在；拿公主模型冒充马车必须报 `nodesMissing` 而不是静默通过；apply 后车轮/车门真的被旋转、`.rest` 能回零；`setHidden` 与 `unload` 生效；给马写入 HorsePose 后马腿与尾巴真的转到对应角度、回静止姿势归零；`Horse_Body` 按 `bodyLift` 在**世界竖直方向**下沉 0.02 m、水平零漂移、腿不动、重复应用不累加；俯仰不叠加、轴水平、腿不动、复位；鬃毛 pivot 存在、挂脖子、摆动、归零；尾梢 pivot 存在、挂在尾巴下、能单独左右甩与抬角、归零；车厢悬挂只动车壳——`Body` 在世界里竖直下沉、水平零漂移、车轮不动、侧倾写进朝向、重复应用不累加、`.rest` 回位回正；两只耳朵是挂在头下的 pivot、自带外张角、抽动叠加而不覆盖、右耳不跟左耳、`.rest` 回外张角；两只灯笼会呼吸缩放、左右相位错开、`.rest` 回原尺寸 | 14 |
 | `Tests/PrincessARViewModelTests.swift` | 入场进入条件（loading/detecting/ready 都不许叫马车，放置并待机后才可以）、入场进行中拒绝二次启动、音量被后端记住且夹到 0…1、8 个状态都有可读文案 | 4 |
 | `Tests/HorseGaitTests.swift` | 马匹步态纯函数：速度为 0 时四条腿回零（不许原地踏步）、摆幅随速度线性增长并在额定速度封顶、小跑为对角步（左前≈右后、右前≈左后、前后反相）、走满一个步幅相位闭合、同一距离下快慢速相位比例一致、速度切档（0 = 站 / 慢 / 跑）、慢步四拍四条腿相位两两不同、只有前摆半圈折膝且角度落在 [−kneeAmplitude, 0]；蹄角抵消腿+膝旋转；点头 2 拍/步幅；马身起伏 2 拍/步幅、只向下沉、静止为 0、随速度缩放；速度平滑器单调收敛/4τ 收净/急刹不抖腿；马身俯仰随速度低头、半步幅处等于 −0.06、慢速更小；鬃毛比脖子晚到峰值、幅度受限、随速度缩放；尾梢比根段晚到峰值、`tailDroop` 逐点等于 `−bodyPitch × 1.5` 且低头时向上；耳朵窄脉冲（脉宽中点满幅、一个周期内活动占比 <15%、周期严格重复）、两只不同时抽、站住也抽 | 25 |
 | `Tests/AudioFadeTests.swift` | 淡变曲线：两端到 0/1、单调、中点 0.5、四分之一处低于线性（smoothstep 才听得出渐入渐出）、越界进度夹紧不出负音量 | 2 |
@@ -106,7 +107,7 @@ Windows 没有 Xcode，所以 iOS 侧的编译与 XCTest 全部在 GitHub Action
 - 日志以 artifact `princessar-xcode-logs`（`xcodebuild-build.log`、`xcodebuild-test.log`）上传；本地取日志：`gh run download <run-id> -n princessar-xcode-logs -D ci-logs`（`ci-logs/` 已 gitignore，取之前先删旧目录）。
 - `.github/workflows/validate.yml`：Linux + Python 3.12，跑 `validate_assets.py` 与 `pytest tests/python`。
 
-**最新一轮结果（run 50764010303，提交 `d693136`）**：`BUILD SUCCEEDED` + `TEST SUCCEEDED`，`Executed 134 tests, with 1 test skipped and 0 failures`。被 skip 的是 `ARSessionControllerTests.testPauseBroadcastsEventWhenRunning`（原因写明：requires real device with AR capabilities）。
+**最新一轮单测结果（run 50771451430，提交 `196dae5`）**：`BUILD SUCCEEDED` + `TEST SUCCEEDED`，`Executed 137 tests, with 1 test skipped and 0 failures`。被 skip 的是 `ARSessionControllerTests.testPauseBroadcastsEventWhenRunning`（原因写明：requires real device with AR capabilities）。
 
 **CI 的覆盖边界（必须如实写）**：
 
@@ -114,6 +115,21 @@ Windows 没有 Xcode，所以 iOS 侧的编译与 XCTest 全部在 GitHub Action
 2. `assets/intermediate/` 被 gitignore，所以依赖 `assets/intermediate/reports/*.json` 的 pytest 用例在 CI 的干净 clone 里会 skip；CI 的 Python 覆盖只等价于 schema / parser / licence 这类用例，**不等于本机 45 passed 的覆盖面**。
 3. CI 绿 ≠ 真机可交付；第 5 节的人工清单一条都没被替代。
 
+
+### 8.0 在 CI 里真的把 App 跑起来并截图（simctl）
+
+单测只能证明"值算对了"，证明不了"界面画出来了"。所以 `ios-build.yml` 在 test 之后加了三步，把构建产物装进模拟器真跑一遍：
+
+1. `Launch in simulator and capture screenshots`：`simctl boot` + `bootstatus -b` → `status_bar override --time 9:41 --batteryState charged --wifiBars 3`（把状态栏钉死，画面才可比较）→ `simctl install` → `simctl launch com.princessar.app` → 3 s 截 `01-launch.png` → 再 5 s 截 `02-settled.png` → `terminate` 后冷启动 → 6 s 截 `03-relaunch.png`。
+2. `Verify the screenshots are real frames`：拿到的 PNG 必须满足"尺寸像手机 + 唯一颜色数够多 + 存在亮点像素"，全黑/纯色直接判失败。
+3. `Upload screenshots`：artifact `princessar-screenshots`（三张 1080×2400，各约 660 KB）。
+
+**实测结论（run 50772841006）**：App 在模拟器里**能装、能启动、不白屏不崩**。三帧画面上是引导浮层「公主 AR 怎么玩 / 点地面放置公主」+ 底部 HUD 四键（重置/音乐/合影/舞蹈）+ 一句 toast「AR 出了点问题」，中间弹出 `AR 暂时不可用：AR unavailable: unsupportedDevice` 与「知道了 / 重试」。也就是说，模拟器没有 ARKit 时走的是**兜底分支并把原因显示给用户**，这条路径第一次有了画面证据。
+
+**必须说清的两点**：
+
+- 截图里 AR 相机流是黑的，这**是正常的**（模拟器没有摄像头）。因此"用平均亮度/方差判断是不是平图"是错误判据，会把真实画面误杀；正确判据只能是尺寸、颜色数、亮点。当前 `Verify the screenshots are real frames` 这一步仍是红的（runner 上缺 Pillow，且判据写错），修复代码已写好、待工作流写入权限到位后生效。
+- 这三张图只能证明"兜底 UI 能显示"，**不能**当作 AR 验收：平面检测、0.6 比例、漂移、手势、入场观感、音频、相册写入仍全部只有模拟器/断言证据，真机清单第 5 节一条都没被替代。
 
 ### 8.1 独立动作 USDZ 的 RealityKit 实测（四次 CI 才定案）
 
