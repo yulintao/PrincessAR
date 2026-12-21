@@ -338,7 +338,8 @@ final class HorseGaitTests: XCTestCase {
         XCTAssertGreaterThan(resting.earLeft, 0, "静止时耳朵仍应抽动")
         XCTAssertEqual(resting.earRight, 0)
 
-        let quiet = HorseGait.pose(distance: 0, speed: 0, geometry: geometry, time: 1.2)
+        // t=1.4 s 时左耳（周期内 1.4 s）和右耳（1.4+0.75=2.15 → 0.25 s）都过了脉宽，两只都静默。
+        let quiet = HorseGait.pose(distance: 0, speed: 0, geometry: geometry, time: 1.4)
         XCTAssertEqual(quiet.earLeft, 0)
         XCTAssertEqual(quiet.earRight, 0)
     }
