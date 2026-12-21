@@ -121,8 +121,10 @@ final class CarriageControllerTests: XCTestCase {
         let body = try XCTUnwrap(root.findEntity(named: CarriageNode.horseBody.rawValue),
                                  "Horse_Body 必须是契约节点")
         let leg = try XCTUnwrap(root.findEntity(named: CarriageNode.horseLegFrontLeft.rawValue))
-        let baseY = body.position.y
-        let legBaseY = leg.position.y
+        // 资源根上带 Blender→RealityKit 的 −90° 旋转，所以一律看**世界坐标**：
+        // 起伏必须真的是世界竖直方向，不能顺着本地轴把马"往前推"。
+        let baseWorld = body.position(relativeTo: nil)
+        let legBaseWorld = leg.position(relativeTo: nil)
 
         controller.apply(.rest, horse: HorsePose(legFrontLeft: 0, legFrontRight: 0,
                                                 legRearLeft: 0, legRearRight: 0,
@@ -132,8 +134,12 @@ final class CarriageControllerTests: XCTestCase {
                                                 hoofFrontLeft: 0, hoofFrontRight: 0,
                                                 hoofRearLeft: 0, hoofRearRight: 0,
                                                 tail: 0, bodyLift: -0.02))
-        XCTAssertEqual(body.position.y, baseY - 0.02, accuracy: 1e-4, "马身必须下沉 bodyLift")
-        XCTAssertEqual(leg.position.y, legBaseY, accuracy: 1e-4, "四条腿必须仍踩在地上")
+        XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y - 0.02, accuracy: 1e-4,
+                       "马身必须在世界里竖直下沉 bodyLift")
+        XCTAssertEqual(body.position(relativeTo: nil).z, baseWorld.z, accuracy: 1e-4,
+                       "只能上下动，不能沿水平方向漂")
+        XCTAssertEqual(leg.position(relativeTo: nil).y, legBaseWorld.y, accuracy: 1e-4,
+                       "四条腿必须仍踩在地上")
 
         // 连续多帧同一个 float 也不该累加。
         for _ in 0..<5 {
@@ -146,10 +152,12 @@ final class CarriageControllerTests: XCTestCase {
                                                     hoofRearLeft: 0, hoofRearRight: 0,
                                                     tail: 0, bodyLift: -0.02))
         }
-        XCTAssertEqual(body.position.y, baseY - 0.02, accuracy: 1e-4, "同一帧重复应用不能累加")
+        XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y - 0.02, accuracy: 1e-4,
+                       "同一帧重复应用不能累加")
 
         controller.apply(.rest)
-        XCTAssertEqual(body.position.y, baseY, accuracy: 1e-4, "停稳后要回到静止高度")
+        XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y, accuracy: 1e-4,
+                       "停稳后要回到静止高度")
     }
 
     func testEveryHoofMeshExists() throws {

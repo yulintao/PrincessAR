@@ -192,7 +192,12 @@ public final class CarriageController {
         // 尾巴、鞍毯全部跟着走；四条腿是 root 的孩子，仍踩在地上。
         if let body = root.findEntity(named: CarriageNode.horseBody.rawValue),
            let base = horseBodyBase {
-            body.position = base + SIMD3<Float>(0, horse.bodyLift, 0)
+            // 注意：
+oot 上带着 Blender Z-up → RealityKit Y-up 的 −90° 旋转，
+            // 所以子节点本地 +Y 并不是"世界向上"（本地 Y 会指向世界 −Z）。
+            // 把世界向上换算到父节点本地空间再乘幅度，才不会让马"往前滑"。
+            let localUp = root.orientation.inverse.act(SIMD3<Float>(0, 1, 0))
+            body.position = base + localUp * horse.bodyLift
         }
         // 尾巴住在 Z 轴上：绕 Z 摆才能左右甩，而不是前后抬。
         if let tail = root.findEntity(named: CarriageNode.horseTail.rawValue) {
