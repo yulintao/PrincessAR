@@ -894,3 +894,44 @@ CI 的 `ios-build` 现在会额外产出一个**模拟器 .app 包**（artifact 
   腕关节式滚动，本模型没有这一级关节。
 - 点头只是 sin(2p)，没有"停步时收住"的缓动，急停那一帧头会硬停。
 - 真机 AR 依旧零验收；上面所有结论都是模拟器 + 断言级证据。
+
+---
+
+## 轮次 20：减速收步（HorseSpeedSmoother）（2026-12-21）
+
+轮次 19 的找平让蹄子落地不再歪，但到站那一刻还有个动作破绽：瞬时速度从约
+0.9 m/s 直接算成 0，四条腿的摆幅同一帧归零——观感像被按了暂停键，马"啪"一下
+僵住。这一轮补的是收步过程。
+
+### 做了什么
+
+| 位置 | 改动 |
+| --- | --- |
+| `HorseGait.swift` | 新增值类型 `HorseSpeedSmoother`：一阶指数平滑 `v += (target - v) × (1 - e^{-dt/τ})`，默认 `τ = 0.35 s`、上限 2.8 m/s、残速 < 1e-4 时清零 |
+| `PrincessARViewModel` | 马速从"这一帧的瞬时速度"改成"瞬时速度 → 平滑器 → 步态"，`dt` 用入场定时器的真实帧间隔；`startEntrance` 与 `abortEntrance` 都 `reset()`，避免上一轮残速带进新一轮 |
+| 测试 | 111 → **116**（+5） |
+
+关键点：**只平滑速度，不平滑姿态**。摆幅仍是 `HorseGait.amplitude(speed:)` 的函数，
+所以相位还是由"已走距离"决定——腿不会因为平滑而和车轮、车身位移脱节。
+
+### 新增的 5 条测试
+
+1. `testSmootherApproachesTargetMonotonically`：60 帧加速，逐帧单调上升、不越过目标，1 s 后 > 90% 目标。
+2. `testSmootherSettlesToZeroAfterFourTau`：目标归零后 4τ（约 1.4 s）内残速 < 0.05 m/s，且对应摆幅 < 5% 满幅。
+3. `testBrakingDoesNotSnapTheLegs`：1.4 → 0 m/s 全段 120 帧逐帧检查前左腿角变化 < 0.15 rad（"腿被硬拽"的量化上限）。
+4. `testSmootherResetClearsSpeed`：`reset()` 清零；`dt = 0` 不推进。
+5. `testAbortClearsTheHorseSpeed`（PrincessARViewModelTests）：给平滑器灌 1.4 m/s 残速后调用 `abortEntrance`，必须归零——否则下一轮入场第一帧马就在跑。
+
+### 验证
+
+- 远程 GitHub Actions：提交 `deba6bf` → run `50724820338`，`build-and-test success`，
+  `Executed 116 tests, with 1 test skipped and 0 failures`、`** TEST SUCCEEDED **`；
+  `validate` 工作流 `50724820321` success。
+- 产物：`PrincessAR-simulator.zip` = 16,023,132 B。
+
+### 仍然不算完整
+
+- 收步只作用于速度 → 摆幅；相位仍按"已走距离"走，所以车停住、腿停在半空中的
+  概率很低但并非为零（取决于停在相位哪一点），真实的马会用一两步"落地站定"来收。
+- 平滑器没有按帧率自适应上限（dt 异常大时会一步跨很远，靠 `maxSpeed` 兜底）。
+- 真机 AR 仍零验收。

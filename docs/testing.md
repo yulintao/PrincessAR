@@ -7,7 +7,7 @@
 | 解析单元 | pytest | `tests/python/` | ✅ |
 | 授权/清单门禁 | pytest + `validate_assets.py` | `tests/python/test_license_registry.py` | ✅ |
 | 流水线集成 | `scripts/convert_assets.py`（真实 Blender 无头） | 报告 `assets/intermediate/reports/` | ✅ |
-| iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ✅ GitHub Actions macos runner（111 条，1 条真机用例 skip） |
+| iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ✅ GitHub Actions macos runner（116 条，1 条真机用例 skip） |
 | 真机验收 | 手工清单 + 日志 | `docs/testing.md` 第 5 节 | ❌ 需 iPhone |
 
 ## 2. Python 测试（当前 45 项全绿）
@@ -106,7 +106,7 @@ Windows 没有 Xcode，所以 iOS 侧的编译与 XCTest 全部在 GitHub Action
 - 日志以 artifact `princessar-xcode-logs`（`xcodebuild-build.log`、`xcodebuild-test.log`）上传；本地取日志：`gh run download <run-id> -n princessar-xcode-logs -D ci-logs`（`ci-logs/` 已 gitignore，取之前先删旧目录）。
 - `.github/workflows/validate.yml`：Linux + Python 3.12，跑 `validate_assets.py` 与 `pytest tests/python`。
 
-**最新一轮结果（run 50722022547）**：`BUILD SUCCEEDED` + `TEST SUCCEEDED`，`Executed 111 tests, with 1 test skipped and 0 failures`。被 skip 的是 `ARSessionControllerTests.testPauseBroadcastsEventWhenRunning`（原因写明：requires real device with AR capabilities）。
+**最新一轮结果（run 50724820338）**：`BUILD SUCCEEDED` + `TEST SUCCEEDED`，`Executed 116 tests, with 1 test skipped and 0 failures`。被 skip 的是 `ARSessionControllerTests.testPauseBroadcastsEventWhenRunning`（原因写明：requires real device with AR capabilities）。
 
 **CI 的覆盖边界（必须如实写）**：
 
