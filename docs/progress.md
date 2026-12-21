@@ -847,3 +847,50 @@ CI 的 `ios-build` 现在会额外产出一个**模拟器 .app 包**（artifact 
 ### 仍然是模拟器
 
 本轮只改 USDZ 与导出脚本，测试条数仍是 107（1 skip）。真机 AR 依旧未验收。
+
+---
+
+## 轮次 19：马蹄落地找平 + 点头 + 蹄网格契约测试（2026-12-21）
+
+上一轮把马车和马"看起来像模型"的部分补齐了；这一轮动的是**动起来才暴露的问题**：
+蹄子永远跟着小腿斜着插在地上，马头全程僵着，跑起来"身体动、头像挂了"。
+
+### 做了什么（纯 Swift 层，几何/资源一字未改）
+
+| 改动 | 之前 | 现在 |
+|---|---|---|
+| 蹄的朝向 | 蹄是膝下的网格，没有自己的 pivot，所以小腿一折，蹄就跟着翘 | 新增 `hoofCompensation = 0.85`：蹄角 ≈ −(腿角 + 膝角) × 0.85，落地那半圈贴地 |
+| 头 | 头 pivot 有节点但没人写 | `HorsePose.head` = 摆幅 × `headNodFactor(0.12)` × sin(2p)，每落一次蹄点一次头 |
+| 蹄实体 | App 不认识蹄 | `CarriageController.hoofEntityName(_:)` 映射四条腿的蹄网格名（`Horse_Leg_FL_Hoof` 等） |
+| 测试 | 107 条 | **111 条**（+4） |
+
+- `HorsePose` 新增 `head` 与四个 `hoof*` 字段，全部带默认值 0，所以旧的构造调用
+  不需要改（`HorsePose.rest` 仍是全零）。
+- `HorseGeometry` 新增两个参数 `hoofCompensation = 0.85`、`headNodFactor = 0.12`，
+  默认值即生产值，测试可以自己缩放。
+
+### 新增的 4 条测试（都在模拟器就能跑）
+
+1. `testHoofCancelsLegAndKneeRotation`（HorseGaitTests）：逐帧比对
+   `hoof == -(leg + knee) × 0.85`；并断言速度为 0 时整份姿态回到 `.rest`。
+2. `testHoofStaysFlatWhileStandingHalfOfTheStride`：四分之三周期处前左腿在后蹬
+   （腿角 < 0、膝角 = 0），此时蹄角必须 > 0（蹄尖向下压）。
+3. `testHeadNodsTwicePerStride`：点头是 sin(2p)，与腿的一拍错开一倍频。
+4. `testEveryHoofMeshExists`（CarriageControllerTests）：装载真实 `Carriage.usdz`，
+   逐个 `findEntity` 四块蹄网格——蹄没有契约节点，只能靠这条测试防止导出改名后
+   App 静默失效。同一条测试里还把 `head` / `hoof` 的写入断言进了
+   `testApplySwingsHorseLegs`（头 pivot 0.06 rad、蹄 0.17 rad，回 `.rest` 全部归零）。
+
+### 验证
+
+- 远程 GitHub Actions：提交 `80bd574` → run `50722022547`，`build-and-test success`，
+  `Executed 111 tests, with 1 test skipped and 0 failures`、`** TEST SUCCEEDED **`，
+  `validate` 工作流 `50722022481` success。
+- 产物：`PrincessAR-simulator.zip` = 16,012,632 B（比轮次 18 大 3 KB，来自新增代码与测试）。
+
+### 仍然不算完整
+
+- 找平只抵消 85%，蹄在高速小跑时仍会轻微"跟着小腿翻"；真实马蹄在离地期还有
+  腕关节式滚动，本模型没有这一级关节。
+- 点头只是 sin(2p)，没有"停步时收住"的缓动，急停那一帧头会硬停。
+- 真机 AR 依旧零验收；上面所有结论都是模拟器 + 断言级证据。
