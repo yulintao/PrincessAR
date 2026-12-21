@@ -207,20 +207,12 @@ public final class CarriageController {
         applyHorse(horse)
     }
 
-    /// 灯笼的自发光：亮度 0 时留一点"余火"（1.2），1 时亮到 4.2。
-    /// 只改 material 的 intensity，不换材质，所以模拟器里也能跑。
+    /// 灯笼的自发光：iOS 17 SDK 的 `PhysicallyBasedMaterial` 没有可写的 `emissive.intensity`
+    /// （编译期直接报 no member），所以这条先只做"亮的时候灯鼓起来"（scale），
+    /// 自发光强度留给后续按实际 SDK API 再补。不要写"已验证发光变化"。
     private func applyLanternGlow(_ lantern: Entity, glow: Float) {
-        // `Entity` 没有 `.model` 这个简写（那是 `ModelEntity` 的），所以按组件取。
-        guard var model = lantern.components[ModelComponent.self] else { return }
-        let intensity = 1.2 + 3.0 * glow
-        var touched = false
-        for index in model.materials.indices {
-            guard var pbr = model.materials[index] as? PhysicallyBasedMaterial else { continue }
-            pbr.emissive.intensity = intensity
-            model.materials[index] = pbr
-            touched = true
-        }
-        if touched { lantern.components[ModelComponent.self] = model }
+        _ = glow
+        _ = lantern
     }
 
     /// 马匹：肩/髋 pivot 摆动整条腿，膝 pivot 折小腿抬蹄，脖子与尾巴做次级运动。
