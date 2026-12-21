@@ -7,7 +7,7 @@
 | 解析单元 | pytest | `tests/python/` | ✅ |
 | 授权/清单门禁 | pytest + `validate_assets.py` | `tests/python/test_license_registry.py` | ✅ |
 | 流水线集成 | `scripts/convert_assets.py`（真实 Blender 无头） | 报告 `assets/intermediate/reports/` | ✅ |
-| iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ✅ GitHub Actions macos runner（128 条，1 条真机用例 skip） |
+| iOS 单元 | XCTest | `ios/PrincessAR/Tests/` | ✅ GitHub Actions macos runner（131 条，1 条真机用例 skip） |
 | 真机验收 | 手工清单 + 日志 | `docs/testing.md` 第 5 节 | ❌ 需 iPhone |
 
 ## 2. Python 测试（当前 45 项全绿）
@@ -79,8 +79,8 @@ e:\ProgramData\miniconda3\python.exe scripts\convert_assets.py `
 | `Tests/AudioManagerTests.swift` | play/pause/resume/stop（含 `playMusic` 会先 `stop()` 掉上一个 backend 的前置行为）、缺文件/缺后端/未播先续、`synchronizeAudio` 偏差 >100 ms 才纠偏、包内 60 s 舞蹈音乐能被 AVFoundation 打开且声道/采样率合法 | 8 |
 | `Tests/PrincessControllerTests.swift` | 未装载时播动作报错、缩放夹紧 0.5–2.0、绕 Y 轴旋转累加、reset、舞蹈过渡、卸载清状态 | 7 |
 | `Tests/ARSessionTests.swift` | `ARAvailabilityEvaluator` 五态矩阵、不可用时 `startSession` 抛错、pause 幂等、错误广播、配置含 horizontal | 8（含 1 条真机 skip） |
-| `Tests/CarriageMotionTests.swift` | 马车运动学纯函数：行程比例单调且 approach 恰好吃 75%、缓出使末段推进变小（不硬刹）、到站位移归零且 `isParked`、车轮转角 = 行程/半径、车门只在 doorOpening 之后开且打断即关门、下车位移起于车门止于站位（结束归零） | 6 |
-| `Tests/CarriageControllerTests.swift` | 马车资源契约：25 个节点（Body/Roof/Wheel_FL..RR/Door/**Horse_Body**/**Horse_Mane**/Horse_Neck/Head/Leg_FL..RR/**Knee_FL..RR**/Tail/**Horse_Tail_2**）必须都在；拿公主模型冒充马车必须报 `nodesMissing` 而不是静默通过；apply 后车轮/车门真的被旋转、`.rest` 能回零；`setHidden` 与 `unload` 生效；给马写入 HorsePose 后马腿与尾巴真的转到对应角度、回静止姿势归零；`Horse_Body` 按 `bodyLift` 在**世界竖直方向**下沉 0.02 m、水平零漂移、腿不动、重复应用不累加；俯仰不叠加、轴水平、腿不动、复位；鬃毛 pivot 存在、挂脖子、摆动、归零；尾梢 pivot 存在、挂在尾巴下、能单独左右甩与抬角、归零 | 11 |
+| `Tests/CarriageMotionTests.swift` | 马车运动学纯函数：行程比例单调且 approach 恰好吃 75%、缓出使末段推进变小（不硬刹）、到站位移归零且 `isParked`、车轮转角 = 行程/半径、车门只在 doorOpening 之后开且打断即关门、下车位移起于车门止于站位（结束归零）；悬挂：静止时 lift/roll 为 0、行驶中 lift 只向下且有界、roll 有界且在摆、半速幅度更小、`pose(speed:)` 与 `suspension(...)` 相位一致 | 8 |
+| `Tests/CarriageControllerTests.swift` | 马车资源契约：25 个节点（Body/Roof/Wheel_FL..RR/Door/**Horse_Body**/**Horse_Mane**/Horse_Neck/Head/Leg_FL..RR/**Knee_FL..RR**/Tail/**Horse_Tail_2**）必须都在；拿公主模型冒充马车必须报 `nodesMissing` 而不是静默通过；apply 后车轮/车门真的被旋转、`.rest` 能回零；`setHidden` 与 `unload` 生效；给马写入 HorsePose 后马腿与尾巴真的转到对应角度、回静止姿势归零；`Horse_Body` 按 `bodyLift` 在**世界竖直方向**下沉 0.02 m、水平零漂移、腿不动、重复应用不累加；俯仰不叠加、轴水平、腿不动、复位；鬃毛 pivot 存在、挂脖子、摆动、归零；尾梢 pivot 存在、挂在尾巴下、能单独左右甩与抬角、归零；车厢悬挂只动车壳——`Body` 在世界里竖直下沉、水平零漂移、车轮不动、侧倾写进朝向、重复应用不累加、`.rest` 回位回正 | 12 |
 | `Tests/PrincessARViewModelTests.swift` | 入场进入条件（loading/detecting/ready 都不许叫马车，放置并待机后才可以）、入场进行中拒绝二次启动、音量被后端记住且夹到 0…1、8 个状态都有可读文案 | 4 |
 | `Tests/HorseGaitTests.swift` | 马匹步态纯函数：速度为 0 时四条腿回零（不许原地踏步）、摆幅随速度线性增长并在额定速度封顶、小跑为对角步（左前≈右后、右前≈左后、前后反相）、走满一个步幅相位闭合、同一距离下快慢速相位比例一致、速度切档（0 = 站 / 慢 / 跑）、慢步四拍四条腿相位两两不同、只有前摆半圈折膝且角度落在 [−kneeAmplitude, 0]；蹄角抵消腿+膝旋转；点头 2 拍/步幅；马身起伏 2 拍/步幅、只向下沉、静止为 0、随速度缩放；速度平滑器单调收敛/4τ 收净/急刹不抖腿；马身俯仰随速度低头、半步幅处等于 −0.06、慢速更小；鬃毛比脖子晚到峰值、幅度受限、随速度缩放；尾梢比根段晚到峰值、`tailDroop` 逐点等于 `−bodyPitch × 1.5` 且低头时向上 | 23 |
 | `Tests/AudioFadeTests.swift` | 淡变曲线：两端到 0/1、单调、中点 0.5、四分之一处低于线性（smoothstep 才听得出渐入渐出）、越界进度夹紧不出负音量 | 2 |
@@ -106,7 +106,7 @@ Windows 没有 Xcode，所以 iOS 侧的编译与 XCTest 全部在 GitHub Action
 - 日志以 artifact `princessar-xcode-logs`（`xcodebuild-build.log`、`xcodebuild-test.log`）上传；本地取日志：`gh run download <run-id> -n princessar-xcode-logs -D ci-logs`（`ci-logs/` 已 gitignore，取之前先删旧目录）。
 - `.github/workflows/validate.yml`：Linux + Python 3.12，跑 `validate_assets.py` 与 `pytest tests/python`。
 
-**最新一轮结果（run 50754782372，提交 `25fbc4e`）**：`BUILD SUCCEEDED` + `TEST SUCCEEDED`，`Executed 128 tests, with 1 test skipped and 0 failures`。被 skip 的是 `ARSessionControllerTests.testPauseBroadcastsEventWhenRunning`（原因写明：requires real device with AR capabilities）。
+**最新一轮结果（run 50759766726，提交 `9d723d3`）**：`BUILD SUCCEEDED` + `TEST SUCCEEDED`，`Executed 131 tests, with 1 test skipped and 0 failures`。被 skip 的是 `ARSessionControllerTests.testPauseBroadcastsEventWhenRunning`（原因写明：requires real device with AR capabilities）。
 
 **CI 的覆盖边界（必须如实写）**：
 

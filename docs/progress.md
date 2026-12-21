@@ -1162,3 +1162,56 @@ X 旋转后，尾梢最低点 z 从 0.5639 升到 0.5775，即**正角 = 抬高*
 - 马车内部仍是低模：车厢内饰只能透过窗洞看局部。
 - 真机 AR 仍零验收。
 
+## 轮次 25：车厢悬挂（整节车厢会颠、会晃）
+
+前几轮把"马的次级运动"做得差不多了，但车厢自己是一块死肉：轮子转得再快，车厢也纹丝
+不动。这轮补上悬挂——不过前提是先解决一个结构问题。
+
+**根因**：`Body` 一直是个空 EMPTY（只给 App 校验"节点存在"），墙、顶、座椅、垂帘、
+门窗框全是 `root` 的孩子。所以写 `Body` 的位移等于空转，和轮次 21 在马身上踩的坑一模一样。
+
+| 位置 | 改动 |
+| --- | --- |
+| `make_carriage.py` | `Body` 变成真正的车厢 pivot：11 块墙、端墙、地板、座椅/靠背、垂帘、顶棚、驾驶座、檐口/竖金条、窗框、灯笼、车门 pivot（共 49 个对象）全部挂到它下面，本地坐标 = 原世界坐标 − `Body` 原点；底盘、车轴、车轮、辕杆、马仍留在 `root` |
+| 报告检查 | 新增 `body_is_cabin_pivot`（≥20 个对象挂在 `Body` 下）与 `wheels_stay_on_ground`（四轮父节点仍是 `root`）；`body_is_shell` 改为按 `bpy.data.objects` 数墙（挂父之后 `root.objects` 里只剩行走机构），并把期望值改成正确的 11 块（门那侧留门洞，少一块） |
+| `CarriageGeometry` | 新增 `bodyBobAmplitude = 0.012`、`bodyBobPerRevolution = 2.0`、`bodyRollAmplitude = 0.010`、`suspensionSpeedReference = 1.4` |
+| `CarriagePose` | 新增 `bodyLift`、`bodyRoll`（默认 0，老调用点不用改） |
+| `CarriageMotion.suspension` | 新增纯函数：`gain = clamp(speed / 1.4)`；`lift = −0.012 × gain × abs(sin(spin×2 − 0.30))`（只压下去）；`roll = 0.010 × gain × sin(spin×1.5 − 0.80)`（频率故意和颠簸错开） |
+| `CarriageController` | 装载时记 `Body` 的静止位置/朝向与"世界向上"的本地向量；`apply` 写 `position = base + up × bodyLift`、`orientation = base × quat(Y, bodyRoll)` |
+| `PrincessARViewModel` | 平滑后的速度接进悬挂，`pose.bodyLift/bodyRoll` 回填后再下发 |
+
+### 为什么相位取自车轮、增益取自速度
+
+相位用 `wheelSpin`（= 行程 / 半径），所以颠簸与轮子严格同步，不会出现"轮子停了车身还在抖"；
+增益单独由速度算，停车时归零——否则车停住那一刻 `sin(spin)` 是个常数，车厢会永远卡在
+"半沉 5 mm"的歪姿势上。
+
+### 验证
+
+- 本地 Blender：22 条检查全 true，5,496 三角 / 115 mesh；`Carriage.usdz` 92,452 B；
+  pxr 直读层级确认 `Body` 有 48 个子 prim（含 `WallSide_*`、`Door`），
+  `Wheel_FL/Chassis/Shaft_L/Horse_Body` 的父节点仍是 `/root`；
+  渲染 `round25_3q.png` 核对：车厢仍坐在底盘上、没有整体上下错位（若有双重偏移会立刻看出来）。
+- 远程 GitHub Actions：提交 `9d723d3` → run `50759766726` success，
+  `Executed 131 tests, with 1 test skipped and 0 failures`。
+- 中途两次红：`f212a09` 是新增测试丢了上一个函数的闭括号（`expected '}' in class`）；
+  `f5fe05b` 是 `CarriagePose` 新字段没给默认值，老的两处 5 参数构造报 `missing arguments`。
+  两处都改完才绿——这两个错误都发生在测试文件里，说明"先跑 CI 再改文档"这个顺序是对的。
+
+### 新增的 3 条测试
+
+1. `testSuspensionIsStillWhenParkedAndBobsOnlyDownwards`：速度 0 时 lift/roll 都是 0；
+   行驶中 lift ≤ 0 且有界、roll 有界且真的在摆；半速幅度小于满速。
+2. `testPoseCarriesTheSuspensionOnlyWhileMoving`：不传 speed 的 `pose(...)` 仍是纯行走姿态；
+   传 speed 时 `bodyLift` 与 `suspension(...)` 逐位相等（相位必须同一个车轮转角）。
+3. `testCabinSuspensionMovesOnlyTheShell`（控制器）：`Body` 在世界里竖直下沉 0.012 m、
+   水平零漂移、车轮不动；单独侧倾时朝向真的变了；重复应用不累加；`.rest` 回位回正。
+
+### 仍然不算完整
+
+- 悬挂是两条正弦叠加，没有弹簧-阻尼的"过冲-回弹"，也没有按路面高低真的抬轮。
+- 侧倾只有一个方向的分量（绕长轴），没有前后俯仰（上下坡/刹车点头）。车厢与公主的
+  交互仍只有"开门—下车"，没有上车、行驶中同乘。
+- 真机 AR 仍零验收。
+
+
