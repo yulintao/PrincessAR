@@ -935,3 +935,86 @@ CI 的 `ios-build` 现在会额外产出一个**模拟器 .app 包**（artifact 
   概率很低但并非为零（取决于停在相位哪一点），真实的马会用一两步"落地站定"来收。
 - 平滑器没有按帧率自适应上限（dt 异常大时会一步跨很远，靠 `maxSpeed` 兜底）。
 - 真机 AR 仍零验收。
+
+---
+
+## 轮次 21：马身真的上下起伏（Horse_Body pivot + bodyLift）
+
+### 问题
+
+轮次 19/20 之后，腿会摆、膝会折、蹄会找平、头会点，但**马身本身一动不动**——
+小跑时躯干应当一步一沉，现在像一具挂在杆子上的标本在划腿。
+
+### 根因
+
+`Horse_Body` 早就存在于节点表里，但它是个 **EMPTY**，而真正的躯体放样网格
+（`Horse_BodyMesh`）是它的**兄弟**：轮次 15 为了规避"世界坐标 + 有位移父节点 =
+二次平移"，故意没有挂父。于是 iOS 侧即便写 `Horse_Body` 的位置，也只是移动一个
+空节点，画面上什么都不会发生。
+
+### 改动（几何侧，`tools/usd_export/make_carriage.py`）
+
+| 物体 | 轮次 20 | 轮次 21 |
+| --- | --- | --- |
+| `Horse_BodyMesh` | root 下，世界坐标 | 挂 `Horse_Body`，环坐标改为 pivot 本地（y/z 各减 pivot 值） |
+| `Horse_Neck` / `Horse_Head` | 挂 root | 挂 `Horse_Body`（头仍挂脖子），本地 `(0, 0.46, −0.08)` |
+| `Horse_Tail` | 挂 root | 挂 `Horse_Body`，本地 `(0, −0.53, 0.20)` |
+| `Horse_SaddleBlanket` | root 下世界坐标 | `_build_horse` 之后改挂 `Horse_Body`，本地 `(0, 0, 0.135)` |
+| 四条腿 / 膝 / 蹄 | root | **不动**（蹄必须踩在地上，不能跟着弹） |
+
+报告新增 3 条检查（总 14 → 17）：`horse_body_is_pivot`（必须是 EMPTY）、
+`horse_neck_follows_body`、`horse_tail_follows_body`，全部 true。
+
+第一次改完是错的：鞍毯的挂父写在 `_build_horse` **之前**，`nodes` 表里还没有
+`Horse_Body`（`KeyError`）——按对象名去 `bpy.data.objects` 找也找不到，因为那时
+马还没建。改成"先建马、再挂毯"。
+
+### 改动（iOS 侧）
+
+| 位置 | 改动 |
+| --- | --- |
+| `HorseGeometry` | 新增 `bodyBobAmplitude = 0.02`（米） |
+| `HorsePose` | 新增 `bodyLift`（默认 0，加在末尾保证旧初始化调用不破） |
+| `HorseGait.pose` | `bodyLift = −bodyBobAmplitude × (a/legAmplitude) × abs(sin p)`：一个步幅两拍，与点头同频，只会向下沉 |
+| `CarriageNode` | 新增 `.horseBody = "Horse_Body"`（契约节点 22 → 23） |
+| `CarriageController` | 装载时记 `horseBodyBase` 与 `horseBodyUpLocal`；每帧 `body.position = base + up × bodyLift` |
+
+**方向踩了两个坑，值得记下来**：
+
+1. 第一版写成 `body.position = base + SIMD3(0, lift, 0)`。资源根上带
+   Blender Z-up → RealityKit Y-up 的 −90° 轴转换，子节点本地 +Y 指向世界 −Z，
+   于是马不是上下动而是**水平漂**。CI 用世界坐标断言当场抓出来
+   （`y` 没变、`z` 变了 0.02）。
+2. 第二版改用 `root.orientation.inverse` 换算，仍然错——装载出来的 −90°
+   不在 `root` 自己身上（`root.orientation` 读出来是单位四元数）。
+   最终版用 `parent.convert(direction: SIMD3(0,1,0), from: nil)`，让 RealityKit
+   按真实层级自己算"世界向上在父节点本地是什么方向"，装载时算一次存起来。
+
+### 验证
+
+- 本地 Blender：`make_carriage.py` 17 条检查全 true，5,388 三角 / 114 mesh；
+  USDZ 88,971 B（+? 相对 88,986 略小，因为鞍毯/躯干的变换写法变了）。
+- USD 层级实测（pxr 读 stage）：`root → Horse_Body → {Horse_Neck → Horse_Head,
+  Horse_BodyMesh, Horse_Tail, Horse_SaddleBlanket}`，腿仍在 `root` 下；
+  `Horse_Body` translate `(0, 1.8, 1.1)`、`Horse_Neck` `(0, 0.46, −0.08)`。
+- 渲染核对 `round21_3q.png`：马没飞、没沉进地里、脖子/头/尾都在原位。
+- pytest：23 passed / 22 skipped。
+- 远程 GitHub Actions：提交 `6139630` → run `50729963928` success，
+  `Executed 119 tests, with 1 test skipped and 0 failures`、`** TEST SUCCEEDED **`；
+  `validate` `50729963966` success。产物 `PrincessAR-simulator.zip` = 16,036,845 B。
+
+### 新增的 3 条测试
+
+1. `testBodyLiftBobsTwicePerStride`：41 个采样点里起伏恒 ≤ 0（只向下）、不超幅度；
+   0/半步幅/整步幅回到 0；四分之一/四分之三处贴到 −0.02；一个步幅内两段"贴底"。
+2. `testBodyLiftIsZeroWhileStandingAndScalesWithSpeed`：静止为 0；半速起伏更小但非零。
+3. `testHorseBodyRisesAndFallsWithBodyLift`（控制器）：世界坐标 `y` 下沉 0.02、
+   水平漂移为 0、四条腿世界 `y` 不变、连续 5 帧同值不累加、回 `.rest` 复位。
+
+### 仍然不算完整
+
+- 起伏是整段刚性平移：躯干/脖子/头/尾一起上下，没有"前低后高"的俯仰与脊柱弯曲，
+  真实小跑还有躯干轻微前后摆动。
+- `bodyBobAmplitude` 是固定值，不随速度/载重变化（只按摆幅比例缩放）。
+- 鞍毯跟着马身动，鞍毯下的车辕（`Shaft_L/R`）不动，快速起伏时可能穿一点。
+- 真机 AR 仍零验收。
