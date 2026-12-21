@@ -67,22 +67,21 @@ public final class PrincessController {
         }
     }
 
-    /// 后台解码版本的装载。10.7 MB / 772 关节的 USDZ 在主线程同步解码会把界面卡住十几秒
+    /// 后台解码版本的装载。10.7 MB / 772 关节的 USDZ 在主线程同步解码会把界面卡住几十秒
     /// （模拟器上尤其明显：点什么都"没反应"）。预览舞台走这条。
     ///
-    /// 注意：RealityKit 的 `Entity.loadAsync(named:in:)` 返回的是 Combine 的 `LoadRequest`，
-    /// 不是 async 函数（拿它直接 await 会得到 LoadRequest 本身），所以这里把同步装载
-    /// 丢到后台队列，再用 continuation 接回来。
+    /// 踩过的两个坑，别再来一遍：
+    /// 1. `Entity.loadAsync(named:in:)` 返回的是 Combine 的 `LoadRequest`，不是 async 函数，
+    ///    直接 await it 会拿到 LoadRequest 本身（编译报 `has no member 'name'`）。
+    /// 2. 也不能把同步的 `Entity.load` 丢到 DispatchQueue.global：RealityKit 内部用
+    ///    `dispatch_assert_queue(main)` 断言，后台线程调用直接 EXC_BREAKPOINT 崩掉
+    ///    （03.19.24 PM 那份 crash log 就是这么来的）。
+    /// 唯一正确的路子是让它自己的 LoadRequest 去解码，再把第一个元素取出来。
     public func loadModelAsync(bundle: Bundle = .main) async throws -> Entity {
-        let name = modelName
-        let loaded: Entity = try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    continuation.resume(returning: try Entity.load(named: name, in: bundle))
-                } catch {
-                    continuation.resume(throwing: ModelError.modelMissing(name))
-                }
-            }
+        let request = Entity.loadAsync(named: modelName, in: bundle)
+        var iterator = request.values.makeAsyncIterator()
+        guard let loaded = try await iterator.next() else {
+            throw ModelError.modelMissing(modelName)
         }
         loaded.name = "princess"
         entity = loaded
