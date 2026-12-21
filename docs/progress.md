@@ -1117,3 +1117,48 @@ CI 的 `ios-build` 现在会额外产出一个**模拟器 .app 包**（artifact 
 - `manePhaseLag` 是常数，不随速度变化（真实高速时滞后会更明显）。
 - 尾巴只有左右甩（Z 轴），没有跟着马身俯仰做上下拖曳。
 - 真机 AR 仍零验收。
+
+## 轮次 24：尾巴两段式 + 尾梢吃俯仰
+
+尾巴原来是一根整体：从 `Horse_Tail` 伸出 0.50 m 长的一块，怎么转都是"笔直一根棍"。
+这轮把它切成上下两段，让末梢另有一根 pivot，甩得比根段更大、更晚；同时让末梢的抬角
+跟着马身俯仰走。
+
+| 位置 | 改动 |
+| --- | --- |
+| `make_carriage.py` | 新增 `Horse_Tail_2` pivot（本地 `(0, −0.06, −0.36)`，挂 `Horse_Tail`）与盒体 `Horse_TailMesh2`（0.075 × 0.085 × 0.38，`rotation_x 0.28`）；报告新增 `horse_tail_two_segments` 检查（19 → 20 条） |
+| `HorseGeometry` | 新增 `tailTipAmplitude = 0.35`、`tailTipPhaseLag = 0.45`、`tailDroopCoupling = 1.5` |
+| `HorsePose` | 新增 `tailTip`、`tailDroop`（默认 0，加在末尾） |
+| `HorseGait.pose` | 把俯仰抽成局部量 `pitch`；`tailTip = tailTipAmplitude × ratio × sin(p − 0.45)`；`tailDroop = −pitch × tailDroopCoupling` |
+| `CarriageNode` | 新增 `.horseTailTip = "Horse_Tail_2"`（契约节点 24 → 25） |
+| `CarriageController` | `applyHorse` 里 `orientation = quat(Z, tailTip) × quat(X, tailDroop)`——两个旋转必须合成一个四元数，分开写会互相覆盖 |
+
+### 符号是怎么定的
+
+尾梢抬角的正负不能靠猜。用 Blender 直接量顶点高度：给 `Horse_Tail_2` 加 +0.20 rad 的
+X 旋转后，尾梢最低点 z 从 0.5639 升到 0.5775，即**正角 = 抬高**。而 `bodyPitch` 在跑动时
+恒为负（低头），所以抬角要取 `−pitch` 才是向上，尾梢才会"低头拉车、尾巴往上送"。
+
+### 验证
+
+- 本地 Blender：20 条检查全 true，5,388 三角 / 115 mesh；`Carriage.usdz` 92,390 B；
+  渲染 `round24_rear.png`（yaw 225 / d 2.8）核对：尾梢第二段已出现，整车未变形。
+- 远程 GitHub Actions：提交 `25fbc4e` → run `50754782372` success，
+  `Executed 128 tests, with 1 test skipped and 0 failures`。
+
+### 新增的 3 条测试
+
+1. `testTailTipLagsAndLiftsWithThePitch`：静止时 `tailTip`/`tailDroop` 都为 0；60 个采样点
+   幅度不超配置；尾梢峰值必须**晚于**根段峰值。
+2. `testTailDroopIsDrivenByTheBodyPitch`：逐个采样点断言 `tailDroop == −bodyPitch × 系数`，
+   且低头段恒为正（向上）。
+3. `testTailTipPivotSwingsAndLifts`（控制器）：`Horse_Tail_2` 存在、父节点是 `Horse_Tail`；
+   只给 `tailTip` 时角度等于摆幅、只给 `tailDroop` 时角度等于抬角；`.rest` 归零。
+
+### 仍然不算完整
+
+- 尾巴只有两段，没有三段以上的连续波动，也不会分毛。
+- 尾梢的左右甩和抬角是两个常系数的正弦叠加，没有"被风推着走"的阻力感。
+- 马车内部仍是低模：车厢内饰只能透过窗洞看局部。
+- 真机 AR 仍零验收。
+
