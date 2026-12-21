@@ -766,3 +766,34 @@ CI 的 `ios-build` 现在会额外产出一个**模拟器 .app 包**（artifact 
 
 - 渲染核对：`horse_v10_close.png`（近景：圆腿 + 深蹄 + 圆躯干，24 段腿的分段线在膝上可见）。
 - CI：见下一轮（与 `.gitignore` 修正一起跑）。
+
+---
+
+## 轮次 17：远程 GitHub Actions 复验（同一提交重跑）
+
+用户要求"用远程 GitHub Actions 验证"，因此在**不新增代码**的前提下，把最新提交 `8280251` 的
+`ios-build` 工作流整体重跑了一遍（`gh run rerun 50714687815`），排除"上一次是缓存/偶发"的可能。
+
+### 结果（2026-12-21，本机 10:54 取回产物）
+
+| 项 | 值 |
+| --- | --- |
+| run | `50714687815`（https://github.com/yulintao/PrincessAR/actions/runs/50714687815） |
+| 提交 | `8280251bb0380383e7756edb6475f10fb5b3bd44` |
+| 结论 | `build-and-test success` |
+| 构建 | `** BUILD SUCCEEDED **`（Xcode 26.6，`-target arm64-apple-ios17.0-simulator`） |
+| 测试 | `Executed 107 tests, with 1 test skipped and 0 failures` / `** TEST SUCCEEDED **` |
+| 产物 | `PrincessAR-simulator.zip` = 15,993,825 B（10:54 重新下载，不是旧缓存） |
+| validate 工作流 | `50714687878` success（Python 侧 USD 校验） |
+
+被 skip 的仍是 `ARSessionControllerTests.testPauseBroadcastsEventWhenRunning`（需要真机 AR）。
+
+### 顺带清掉的一个仓库卫生问题
+
+`ci-app/PrincessAR-simulator.zip` 早期被提交进仓库，每次 CI 产物落地到本地都会显示成"已修改的跟踪文件"。
+本轮 `git rm --cached` 把它移出索引，`.gitignore` 保留 `ci-app/`，仓库不再携带 16 MB 二进制。
+
+### 仍然是模拟器，不是真机
+
+`arm64-apple-ios17.0-simulator` 的产物结构上装不进 iPhone；真机必须 Mac + Xcode 自动签名。
+这次复验只证明"干净环境能编译、107 条测试能过、产物能打包下载"，**不证明真机 AR 可用**。
