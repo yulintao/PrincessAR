@@ -180,7 +180,7 @@ final class HorseGaitTests: XCTestCase {
         XCTAssertEqual(lows[10], -geometry.bodyBobAmplitude, accuracy: 1e-4)
         XCTAssertEqual(lows[30], -geometry.bodyBobAmplitude, accuracy: 1e-4)
         // 一整个步幅内出现两个"最低点"，即两拍。
-        let deep = lows.filter {  <= -geometry.bodyBobAmplitude + 1e-3 }
+        let deep = lows.filter { $0 <= -geometry.bodyBobAmplitude + 1e-3 }
         XCTAssertGreaterThan(deep.count, 2, "一个步幅里要有两段贴到最低")
     }
 
