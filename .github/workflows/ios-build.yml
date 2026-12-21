@@ -72,6 +72,8 @@ jobs:
           path: |
             xcodebuild-build.log
             xcodebuild-test.log
+            xcodebuild-uitest.log
+            ui.xcresult
           if-no-files-found: warn
 
       - name: Upload simulator app
@@ -113,10 +115,50 @@ jobs:
           xcrun simctl io "$UDID" screenshot screenshots/03-relaunch.png
           ls -l screenshots
 
+      # simctl 截图只能证明"第一帧不是黑的"。真正"点完还能操作"的证据要靠 XCUITest：
+      # 它去点「知道了」「开始」「重置」，并把交互后的画面存成 attachment，
+      # 这里再把 xcresult 里的 attachment 导出来当 artifact。
+      - name: UI test — tap the fallback UI and capture the result
+        if: always()
+        run: |
+          set -o pipefail
+          rm -rf ui.xcresult screenshots-ui
+          mkdir -p screenshots-ui
+          xcodebuild test -project ios/PrincessAR.xcodeproj -scheme PrincessAR \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
+            -only-testing:PrincessAR-UITests \
+            -resultBundlePath ui.xcresult \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee xcodebuild-uitest.log || true
+          grep -q "TEST SUCCEEDED" xcodebuild-uitest.log
+          xcrun xcresulttool export attachments --path ui.xcresult --output-path screenshots-ui || true
+          ls -l screenshots-ui
+          # manifest 里的附件名是我们设的 ui-01-launch / ui-02-after-dismiss ...，
+          # 把导出文件按名字整理成 .png，方便人和后续判据直接看。
+          python3 - <<'PY'
+          import json, os, shutil
+          mf = "screenshots-ui/manifest.json"
+          if not os.path.exists(mf):
+              print("no manifest.json (export failed?)")
+              raise SystemExit(0)
+          data = json.load(open(mf))
+          for test in data:
+              for att in test.get("attachments", []):
+                  src = os.path.join("screenshots-ui", att.get("exportedFileName", ""))
+                  name = att.get("suggestedHumanReadableName") or att.get("name") or ""
+                  if not os.path.exists(src):
+                      continue
+                  dst = os.path.join("screenshots-ui", name.split("_")[0] + ".png")
+                  if dst != src:
+                      shutil.move(src, dst)
+                  print("->", dst)
+          PY
+
       # 截图不能只是"文件存在"：全黑/全白/纯色说明界面根本没画出来。
       # 注意：AR 相机流在模拟器里本来就是黑的（没有摄像头），所以真实画面就是
       # "大面积黑 + 亮起来的 UI"，**不能**用平均亮度/方差判"平图"——那是判据错，
       # 不是画面错。这里改成三条硬事实：尺寸像手机、颜色数够多、存在亮点像素。
+      # 再加第四条：整批截图不能全是同一帧的副本，否则"截了三次"等于"截了一次"。
       - name: Verify the screenshots are real frames
         if: always()
         run: |
@@ -125,26 +167,39 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/shotvenv"
           "$RUNNER_TEMP/shotvenv/bin/python" -m pip install --quiet --disable-pip-version-check pillow
           "$RUNNER_TEMP/shotvenv/bin/python" - <<'PY'
-          import glob, sys
+          import glob, hashlib, os, sys
           from PIL import Image
           failures = []
           paths = sorted(glob.glob("screenshots/*.png"))
+          paths += sorted(
+              p for p in glob.glob("screenshots-ui/*")
+              if os.path.splitext(p)[1].lower() in (".png", ".jpg", ".jpeg", ".heic")
+          )
           if not paths:
               print("no screenshots found")
               sys.exit(1)
+          digests = {}
           for path in paths:
               im = Image.open(path).convert("RGB")
               w, h = im.size
               colors = im.getcolors(maxcolors=1 << 24) or []
               unique = len(colors)
               brightest = max(0.299*r + 0.587*g + 0.114*b for (_, (r, g, b)) in colors)
-              print(f"{path}: {w}x{h} unique={unique} brightest={brightest:.0f}")
+              digest = hashlib.sha256(open(path, "rb").read()).hexdigest()[:12]
+              digests[path] = digest
+              print(f"{path}: {w}x{h} unique={unique} brightest={brightest:.0f} sha={digest}")
               if w < 300 or h < 600:
                   failures.append(f"{path}: unexpected size {w}x{h}")
               if unique < 40:
                   failures.append(f"{path}: only {unique} unique colours (blank screen?)")
               if brightest < 80:
                   failures.append(f"{path}: no bright pixels (screen stayed dark)")
+          distinct = len(set(digests.values()))
+          print(f"distinct frames = {distinct} / {len(paths)}")
+          if distinct < 2:
+              failures.append(
+                  "all screenshots are byte-identical — nothing was actually interacted with"
+              )
           if failures:
               print("\n".join(failures))
               sys.exit(1)
@@ -156,7 +211,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: princessar-screenshots
-          path: screenshots/*.png
+          path: |
+            screenshots/*.png
+            screenshots-ui/*
           if-no-files-found: warn
 
       - name: Note on acceptance scope
