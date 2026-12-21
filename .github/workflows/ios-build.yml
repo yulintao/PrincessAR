@@ -144,22 +144,36 @@ jobs:
           # manifest 里的附件名是我们设的 ui-01-launch / ui-02-after-dismiss ...，
           # 把导出文件按名字整理成 .png，方便人和后续判据直接看。
           python3 - <<'PY'
-          import json, os, shutil
+          import json, os, re, shutil
           mf = "screenshots-ui/manifest.json"
           if not os.path.exists(mf):
               print("no manifest.json (export failed?)")
               raise SystemExit(0)
           data = json.load(open(mf))
+          keep = []
           for test in data:
               for att in test.get("attachments", []):
                   src = os.path.join("screenshots-ui", att.get("exportedFileName", ""))
-                  name = att.get("suggestedHumanReadableName") or att.get("name") or ""
+                  raw = (att.get("suggestedHumanReadableName") or att.get("name") or "")
+                  # 只要我们自己起的名字（ui-xx-...）；崩溃日志、录屏、控件 debug 描述一律扔掉。
+                  if not raw.startswith("ui-"):
+                      continue
                   if not os.path.exists(src):
                       continue
-                  dst = os.path.join("screenshots-ui", name.split("_")[0] + ".png")
-                  if dst != src:
+                  # 文件名里带引号/冒号会被 artifact 上传直接拒掉（Double quote " 不允许），
+                  # 这里统一洗成 [A-Za-z0-9._-]。
+                  stem = re.sub(r"[^A-Za-z0-9._-]+", "-", raw.split("_")[0]).strip("-") or "ui-frame"
+                  dst = os.path.join("screenshots-ui", stem + ".png")
+                  if os.path.abspath(dst) != os.path.abspath(src):
                       shutil.move(src, dst)
-                  print("->", dst)
+                  keep.append(dst)
+          # 清掉没被保留的杂项附件，避免 3 MB 的录屏混进截图目录。
+          for f in os.listdir("screenshots-ui"):
+              p = os.path.join("screenshots-ui", f)
+              if p not in keep and os.path.isfile(p):
+                  os.remove(p)
+          for p in sorted(keep):
+              print("->", p)
           PY
           # 断言放在最后：测试失败也先把 xcresult 里的截图导出来，
           # 否则失败的那一轮我们手里一张图都没有，没法判断是"断言错"还是"画面错"。
@@ -191,7 +205,11 @@ jobs:
               sys.exit(1)
           digests = {}
           for path in paths:
-              im = Image.open(path).convert("RGB")
+              try:
+                  im = Image.open(path).convert("RGB")
+              except Exception as exc:  # 杂项附件（录屏、日志）不是图片，直接跳过
+                  print(f"skip {path}: {exc}")
+                  continue
               w, h = im.size
               colors = im.getcolors(maxcolors=1 << 24) or []
               unique = len(colors)

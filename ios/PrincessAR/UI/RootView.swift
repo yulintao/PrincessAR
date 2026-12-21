@@ -66,7 +66,7 @@ public struct RootView: View {
             Text(message)
         }
         .sheet(isPresented: $showsDancePicker) {
-            DancePickerView(viewModel: viewModel)
+            DancePickerView(viewModel: viewModel, isPresented: $showsDancePicker)
         }
         // 兜底：不管 sheet 里的 Button 有没有顺手 dismiss，只要选中项变了就收回去。
         // 之前 UI 测试拍到"选了舞蹈、清单还在"，就是这里缺一条硬保证。
