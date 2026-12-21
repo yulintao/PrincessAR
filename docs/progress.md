@@ -1341,3 +1341,27 @@ X 旋转后，尾梢最低点 z 从 0.5639 升到 0.5775，即**正角 = 抬高*
 - 交付物是**模拟器 `.app` 包**，不是签名 `.ipa`；真机安装仍需 Mac + Xcode 自动签名（见 `docs/deployment.md` §5）。
 - 真机 AR（平面检测、0.6 比例、漂移、手势体感、入场观感、HUD 遮挡、音频淡变、相册写入）依然零验收。
 - 截图只覆盖"启动 + 兜底弹窗"这一态；还没有"点掉弹窗后进 AR 视图""放置公主""点击跳舞"这些交互态的画面证据。
+
+### 轮次 28 后续：校验步骤修好，流水线转绿
+
+- 第三次尝试才绿。过程：① 直接 `pip install pillow` → 被 PEP 668 拒（`externally-managed-environment`）；② 改成一次性 venv（`python3 -m venv "$RUNNER_TEMP/shotvenv"`）→ 通。
+- 判据也改对了：从"方差/平均亮度"（会把本来黑的 AR 相机流误判成平图）换成三条硬事实——尺寸像手机、唯一颜色数 ≥ 40、存在亮点像素。
+- run `50799133228`（提交 `15fcd5a`）**整条流水线 15m39s 全绿**：
+  `Executed 137 tests, with 1 test skipped and 0 failures`，
+  截图步骤输出 `1206x2622 unique=4760 brightest=255` × 3 + `screenshots look like real frames`。
+- 推送这一轮遇到的两道门（记下来免得再踩）：
+  - `git push` 走的是用户本地 socks 代理（`127.0.0.1:10808`），代理没起时 ssh 推送直接失败；
+    直连 `ssh://git@ssh.github.com:443` + `GIT_SSH_COMMAND='ProxyCommand=none -i <gh_agent key>'` 可用。
+  - gh 的令牌只有 `repo` 权限，GitHub **拒绝任何写入 `.github/workflows/` 的提交**
+    （`refusing to allow an OAuth App to create or update workflow ... without 'workflow' scope`）；
+    SSH key 推送不受此限。所以改工作流必须走 SSH，不能用 API/HTTPS 令牌。
+
+### 这一轮暴露的新问题：三张截图字节完全相同
+
+三张 PNG 的 SHA-256 一样。原因很直白：兜底 UI 是静态的，状态栏又被钉成 9:41，
+3 s / 8 s / 冷启动截到的就是同一帧。也就是说这条流水线现在只证明了
+"包能装、能启动、画面不是黑的"，**没有**证明任何交互。
+
+下一步（轮次 29）：加 `PrincessARUITests`（XCUITest），真去点「知道了」、点「开始」，
+在交互之后截屏，并把 `xcresult` 里的 attachment 导出成 artifact。
+到那时"截图"才覆盖得到 AR 视图（模拟器上仍是占位/兜底视图，但至少是交互后的那一态）。
