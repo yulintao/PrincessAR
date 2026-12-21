@@ -100,6 +100,9 @@ jobs:
           xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged \
             --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
           xcrun simctl install "$UDID" "$APP"
+          # 「合影」要往相册写一张图。提前把"仅添加"权限授予，免得 UI 测试被系统弹窗挡住；
+          # 这一步不影响真机（真机上仍由系统首次弹窗征求用户同意）。
+          xcrun simctl privacy "$UDID" grant photos-add com.princessar.app || true
           set +e
           xcrun simctl launch "$UDID" com.princessar.app > launch.txt 2>&1
           echo "launch exit=$?"

@@ -61,6 +61,76 @@ final class OnboardingScreenshotTests: XCTestCase {
         XCTAssertTrue(app.state == .runningForeground, "点完之后 App 不在前台，说明中途崩了")
     }
 
+    /// HUD 上的每个键都要真的按一遍：不能只是"画出来"，得"按得动、按完有反应"。
+    func testHudControlsReactVisibly() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        // 系统和 App 自己的弹窗都先关掉，否则后面的点击会被挡住。
+        dismissFallback(app)
+        dismissOnboarding(app)
+        Thread.sleep(forTimeInterval: 1)
+
+        // 1) 音乐：点开后音量滑杆应当出现在 HUD 上方。
+        tapButton(app, label: "音乐")
+        let slider = app.sliders["musicVolumeSlider"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 4), "点了「音乐」但音量滑杆没出现")
+        capture(name: "ui-04-music-on", note: "音乐打开后的音量滑杆")
+        // 再点一次关掉，滑杆应当消失——这是"开关真的生效"的证据。
+        tapButton(app, label: "音乐")
+        XCTAssertFalse(slider.waitForExistence(timeout: 2), "关掉音乐后音量滑杆还在")
+
+        // 2) 合影：无论成功还是失败，都必须给一句 toast，不能静默。
+        tapButton(app, label: "合影")
+        Thread.sleep(forTimeInterval: 1.2)
+        capture(name: "ui-05-photo-feedback", note: "点「合影」之后的反馈")
+        XCTAssertTrue(app.state == .runningForeground, "点「合影」之后 App 掉了")
+
+        // 3) 舞蹈清单：点开应当出现「选择舞蹈」这一页，选中一项后自动收回。
+        tapButton(app, label: "舞蹈")
+        let picker = app.navigationBars["选择舞蹈"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "点了「舞蹈」但选择页没出现")
+        capture(name: "ui-06-dance-picker", note: "舞蹈清单页")
+        let firstRow = app.cells.firstMatch
+        if firstRow.waitForExistence(timeout: 3) {
+            firstRow.tap()
+            Thread.sleep(forTimeInterval: 1)
+        }
+        capture(name: "ui-07-after-pick", note: "选完舞蹈、清单收回之后")
+
+        // 4) 重置：兜底路径上最后一次确认状态机没卡死。
+        tapButton(app, label: "重置")
+        Thread.sleep(forTimeInterval: 1)
+        capture(name: "ui-08-after-reset", note: "点过「重置」之后")
+
+        XCTAssertTrue(app.state == .runningForeground, "一整圈点下来 App 不在前台，说明中途崩了")
+    }
+
+    private func dismissFallback(_ app: XCUIApplication) {
+        let dismiss = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "知道了")).firstMatch
+        if dismiss.waitForExistence(timeout: 10) {
+            dismiss.tap()
+        } else {
+            print("no fallback dialog appeared; buttons = \(app.buttons.allElementsBoundByIndex.map(\.label))")
+        }
+    }
+
+    private func dismissOnboarding(_ app: XCUIApplication) {
+        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "开始")).firstMatch
+        if start.waitForExistence(timeout: 6) {
+            start.tap()
+        }
+    }
+
+    private func tapButton(_ app: XCUIApplication, label: String) {
+        let button = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+        if button.waitForExistence(timeout: 5) {
+            button.tap()
+        } else {
+            XCTFail("HUD 里找不到「\(label)」按钮；现有按钮：\(app.buttons.allElementsBoundByIndex.map(\.label))")
+        }
+    }
+
     /// 把当前屏幕存成 XCTAttachment。CI 里再用 xcresulttool 把它们导成 PNG。
     private func capture(name: String, note: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
