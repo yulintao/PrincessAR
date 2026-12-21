@@ -44,3 +44,4 @@ dist/
 
 # CI log artifacts downloaded locally
 ci-logs/
+ci-app/
