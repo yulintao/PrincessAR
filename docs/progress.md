@@ -1018,3 +1018,48 @@ CI 的 `ios-build` 现在会额外产出一个**模拟器 .app 包**（artifact 
 - `bodyBobAmplitude` 是固定值，不随速度/载重变化（只按摆幅比例缩放）。
 - 鞍毯跟着马身动，鞍毯下的车辕（`Shaft_L/R`）不动，快速起伏时可能穿一点。
 - 真机 AR 仍零验收。
+
+---
+
+## 轮次 22：马身俯仰——它开始"使劲拉车"
+
+### 问题
+
+轮次 21 让马身会上下沉，但整段躯干仍是**水平刚体**：小跑时真实马会把前躯压低、
+把后腿蹬直，重心往前送。没有这个俯仰，看起来还是"站着被推走"。
+
+### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `HorseGeometry` | 新增 `bodyPitchAmplitude = 0.06`（弧度，满速低头角）、`bodyPitchBobFactor = 0.25`（随步伐摆动比例） |
+| `HorsePose` | 新增 `bodyPitch`（默认 0，加在末尾） |
+| `HorseGait.pose` | `bodyPitch = −bodyPitchAmplitude × (a/legAmplitude) × (1 + bodyPitchBobFactor × sin p)`：速度为 0 时为 0，满速稳定低头 0.06 rad（约 3.4°），叠加 ±25% 的两步幅一拍摆动 |
+| `CarriageController` | 装载时记 `horseBodyBaseOrientation`；每帧 `body.orientation = base × quat(angle: bodyPitch, axis: 本地 X)` |
+
+俯仰轴用**本地 X**（车身横轴，与根上 −90° 轴转换无关，X 在两种朝向下都是同一根轴），
+所以不需要像位移那样再去 `convert(direction:)`。四元数是"静止朝向 × 俯仰角"，
+不是逐帧相乘，所以反复应用不会叠成 3 倍（测试专门盯这一点）。
+
+### 验证
+
+- 远程 GitHub Actions：提交 `2551160` → run `50738346587` success，
+  `Executed 122 tests, with 1 test skipped and 0 failures`；
+  产物 `PrincessAR-simulator.zip` = 16,050,611 B。
+- 中途失败一次：测试里断言"腿的朝向角 = 0"，但腿 pivot 在资源里自带角度
+  （实测 1.5708 rad），改成和"俯仰为 0 那一帧的腿朝向"对比才过。
+
+### 新增的 3 条测试
+
+1. `testBodyPitchLeansForwardWithSpeedAndNeverLifts`：41 个采样点俯仰恒为负（只低头不仰头）、
+   不超过 `amplitude × (1 + bobFactor)`；半步幅处 `sin p = 0`，正好是 `−0.06`。
+2. `testBodyPitchShrinksWithSpeed`：半速低头角度更小但非零。
+3. `testHorseBodyPitchesWithoutStackingOrMovingTheLegs`（控制器）：连续 3 帧同角不叠加、
+   旋转轴水平、腿相对自身静止朝向不变、`.rest` 复位。
+
+### 仍然不算完整
+
+- 俯仰是整段刚性旋转：脊柱没有弯曲，胸/腰/臀不会各转各的。
+- 只有一个"低头"方向，没有上坡/下坡（场景是平地，坡度参数没做）。
+- 车辕（`Shaft_L/R`）不跟着马身俯仰，低头时辕杆与马身连接处会有轻微穿插。
+- 真机 AR 仍零验收。
