@@ -20,6 +20,13 @@ public enum PrincessAssets {
     /// 带骨骼与舞蹈的完整模型。
     public static let modelName = "PrincessAnastasia"
 
+    /// 预览舞台用的低模（8,349 三角 / 1.33 MB，无骨骼）。
+    ///
+    /// 为什么单独做一个：完整模型 83,493 三角 / 772 关节，在 iOS 模拟器上
+    /// RealityKit 解码超过 120 s（CI 计时日志为证），预览舞台会长时间只有地台。
+    /// 真机 AR 仍然用全精度的 `modelName`，这里只服务于"没有 ARKit 的设备"。
+    public static let previewModelName = "PrincessAnastasiaPreview"
+
     /// 独立的待机动作 USDZ（无网格，只驱动同一套骨骼）。
     public static let idleClip = "PrincessAnastasiaIdle"
     /// 独立的行走动作 USDZ。

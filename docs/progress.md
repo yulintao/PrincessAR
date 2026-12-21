@@ -1413,3 +1413,50 @@ distinct frames = 4 / 6
 - 模拟器没有相机，点掉弹窗后进的是**黑画布**，所以"AR 视图里公主有没有出现"依然零证据。
 - 交互只覆盖"关弹窗 / 点开始 / 点重置"三个动作；放置公主、点击跳舞、合影存相册、音乐开关都还没被 UI 测试点过。
 - 真机 AR 验收（平面检测、0.6 比例、漂移、手势、入场观感、HUD 遮挡、音频淡变、相册写入）一条都没做。
+
+## 轮次 31：没有 AR 的设备也要看见人（预览舞台 + 低模）
+
+用户看完截图只说了五个字：**"截图全都是黑的，啥都没有"**。
+所以这一轮不是加功能，是把"黑画布"这个事实本身修掉。
+
+### 做了什么
+
+1. **非 AR 预览舞台** `Features/Preview/PreviewStageView.swift`
+   - `ARView(cameraMode: .nonAR, automaticallyConfigureSession: false)`
+     + 纯色环境 + 8 m 地台 + 自建透视相机 + 主光/补光；
+   - `RootView` 用 `ARWorldTrackingConfiguration.isSupported` 分流：
+     能跑 AR 就走 `ARContainerView`，不能跑就走 `PreviewStageView`；
+   - 顶部加「预览模式 · 此设备不支持 AR」胶囊，不让人误以为这是 AR；
+   - 手势复用同一套仲裁（平移转、捏合缩放），`attachScene` 也复用，
+     所以「合影」在预览里照样能拍到画面。
+2. **预览专用低模** `PrincessAnastasiaPreview.usdz`
+   - `tools/usd_export/make_preview_lod.py`：导入完整 USDZ → 去骨骼/动作
+     → Decimate 0.10 → 贴图压到 512 → 存 .blend；
+   - `export_usd.py` 打包成 USDZ：**83,493 → 8,349 三角，10.76 MB → 1.33 MB**；
+   - 真机 AR 仍用全精度 `PrincessAnastasia`，低模只服务于没有 ARKit 的设备。
+3. **UI 测试补一条** `PreviewStageUITests`：断言「预览模式」标识存在、
+   状态机 60 s 内走到待机态、不弹 AR 错误框，并留 `ui-09/ui-10/ui-11` 三张图。
+4. **CI 加固**：截图导出后只保留 `ui-*` 附件、文件名洗成 `[A-Za-z0-9._-]`；
+   判据跳过非图片附件；新增「截图中央区域必须不黑」这一条（>18）。
+
+### 踩到的三个坑（都留了注释，别再踩）
+
+- `Entity.loadAsync(named:in:)` 返回的是 Combine 的 `LoadRequest`，
+  不是 async 函数，直接 await 会拿到 LoadRequest 本身（编译报 `has no member 'name'`）。
+- 也不能把同步 `Entity.load` 丢到后台队列：RealityKit 内部
+  `dispatch_assert_queue(main)` 断言，后台调用 **EXC_BREAKPOINT 直接崩**
+  （crash log `03.19.24 PM.ips` 栈顶就是它）。
+  正确解法是 `LoadRequest.values.makeAsyncIterator()` 取结果。
+- `List` + `Button(.plain)` 的行，XCUITest 点不动：改成 `ScrollView` 自绘行
+  加 `.contentShape(Rectangle())`，并用 `@Binding isPresented` 显式关闭 sheet。
+  改完 `ui-07-after-pick` 才第一次成为独立帧。
+
+### 已验证与未验证（照实写）
+
+- 已验证：App 不再一启动就崩；舞台的几何/光照/相机真的渲染出来了
+  （`ui-09-preview-stage.png`：上半深蓝天空、下半灰色地台）；
+  舞蹈清单点选后能收回（`ui-07` 独立成帧）。
+- 未验证：低模是否能按预期在几十秒内解码并出现在台上——这一轮的 CI 还没跑完，
+  不能当作已实现。
+- 仍然不算完整：真机 AR 零验收；交付物是模拟器 `.app`，不是签名 `.ipa`。
+

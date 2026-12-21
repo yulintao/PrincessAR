@@ -78,10 +78,15 @@ public final class PrincessController {
     ///    （03.19.24 PM 那份 crash log 就是这么来的）。
     /// 唯一正确的路子是让它自己的 LoadRequest 去解码，再把第一个元素取出来。
     public func loadModelAsync(bundle: Bundle = .main) async throws -> Entity {
-        let request = Entity.loadAsync(named: modelName, in: bundle)
+        try await loadModelAsync(named: modelName, bundle: bundle)
+    }
+
+    /// 指定资源名的异步装载（预览舞台用低模，路径和上面完全一样，只是换了文件）。
+    public func loadModelAsync(named name: String, bundle: Bundle = .main) async throws -> Entity {
+        let request = Entity.loadAsync(named: name, in: bundle)
         var iterator = request.values.makeAsyncIterator()
         guard let loaded = try await iterator.next() else {
-            throw ModelError.modelMissing(modelName)
+            throw ModelError.modelMissing(name)
         }
         loaded.name = "princess"
         entity = loaded

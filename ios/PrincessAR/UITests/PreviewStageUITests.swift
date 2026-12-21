@@ -32,11 +32,11 @@ final class PreviewStageUITests: XCTestCase {
         capture(name: "ui-09-preview-stage", note: "预览舞台（等了 15 s）")
 
         // 2) 状态机必须走到待机态。这一步等于断言：USDZ 装载 + 舞台落位都成功。
-        //    10.76 MB / 772 关节的模型在模拟器上解码很慢，给到 120 s；
+        //    10.76 MB / 772 关节的模型在模拟器上解码很慢，给到 60 s；
         //    中途每 20 s 记一条日志，红了能直接看出到底卡在多久。
         let started = Date()
         var reached = false
-        while Date().timeIntervalSince(started) < 120 {
+        while Date().timeIntervalSince(started) < 60 {
             if app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "待机")).firstMatch.exists {
                 reached = true
                 break
@@ -46,7 +46,7 @@ final class PreviewStageUITests: XCTestCase {
         }
         if !reached {
             print("static texts = \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
-            capture(name: "ui-10-preview-stuck", note: "等了 120 s 还没到待机态")
+            capture(name: "ui-10-preview-stuck", note: "等了 60 s 还没到待机态")
         }
         XCTAssertTrue(reached, "预览舞台没进入待机态，状态栏停在：\(statusLabel(app))")
 

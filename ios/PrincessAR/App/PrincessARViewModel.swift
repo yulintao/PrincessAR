@@ -267,7 +267,8 @@ public final class PrincessARViewModel: ObservableObject {
         stateMachine.transition(to: .detecting, reason: "preview stage")
 
         do {
-            let entity = try await princess.loadModelAsync()
+            // 预览舞台走低模：完整模型在模拟器上解码超过 2 分钟，舞台上会长时间没人。
+            let entity = try await princess.loadModelAsync(named: PrincessAssets.previewModelName)
             registerBuiltInClips()
             try placePrincessOnStage(entity)
             isPrincessLoaded = true
@@ -588,7 +589,9 @@ public final class PrincessARViewModel: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             do {
-                let entity = try await self.princess.loadModelAsync()
+                let entity = self.isPreviewMode
+                    ? try await self.princess.loadModelAsync(named: PrincessAssets.previewModelName)
+                    : try await self.princess.loadModelAsync()
                 if self.isPreviewMode {
                     // 预览舞台没有"点击放置"，重置就是让公主重新站回台上。
                     self.registerBuiltInClips()
