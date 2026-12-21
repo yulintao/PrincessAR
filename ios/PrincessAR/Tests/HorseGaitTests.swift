@@ -68,4 +68,45 @@ final class HorseGaitTests: XCTestCase {
         XCTAssertLessThan(abs(slow.legFrontLeft), abs(fast.legFrontLeft),
                           "慢速时摆幅必须更小")
     }
+
+    func testGaitSwitchesBetweenWalkAndTrot() {
+        XCTAssertEqual(HorseGait.gait(speed: 0, geometry: geometry), .standing)
+        XCTAssertEqual(HorseGait.gait(speed: geometry.walkTrotSpeed * 0.5,
+                                      geometry: geometry), .walk)
+        XCTAssertEqual(HorseGait.gait(speed: geometry.walkTrotSpeed,
+                                      geometry: geometry), .trot)
+        XCTAssertEqual(HorseGait.gait(speed: geometry.nominalSpeed,
+                                      geometry: geometry), .trot)
+    }
+
+    func testWalkIsFourBeat() {
+        // 慢步是四拍：四条腿在同一时刻不应当只有两种取值（那是对角步）。
+        let speed = geometry.walkTrotSpeed * 0.5
+        let pose = HorseGait.pose(distance: geometry.strideLength * 0.13,
+                                  speed: speed, geometry: geometry)
+        let angles = [pose.legFrontLeft, pose.legFrontRight,
+                      pose.legRearLeft, pose.legRearRight].map { ($0 * 1000).rounded() / 1000 }
+        XCTAssertEqual(Set(angles).count, 4, "四拍步四条腿相位必须两两不同：\(angles)")
+        XCTAssertLessThan(abs(pose.legFrontLeft), geometry.legAmplitude,
+                          "慢步摆幅要小于小跑")
+    }
+
+    func testKneeOnlyFoldsWhenLegSwingsForward() {
+        // 抬蹄：腿向前摆的那半圈折膝，向后蹬地的半圈必须伸直，
+        // 否则马蹄会一直悬空、像在滑行。
+        for step in 0...11 {
+            let distance = geometry.strideLength * Float(step) / 12
+            let pose = HorseGait.pose(distance: distance, speed: geometry.nominalSpeed,
+                                      geometry: geometry)
+            if pose.legFrontLeft > 1e-4 {
+                XCTAssertLessThan(pose.kneeFrontLeft, -1e-4,
+                                  "前摆时必须折膝（负角度）")
+            } else if pose.legFrontLeft < -1e-4 {
+                XCTAssertEqual(pose.kneeFrontLeft, 0, accuracy: 1e-6,
+                               "后蹬时必须伸直")
+            }
+            XCTAssertLessThanOrEqual(pose.kneeFrontLeft, 1e-6)
+            XCTAssertGreaterThanOrEqual(pose.kneeFrontLeft, -geometry.kneeAmplitude - 1e-5)
+        }
+    }
 }

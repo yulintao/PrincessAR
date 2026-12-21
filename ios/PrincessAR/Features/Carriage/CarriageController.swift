@@ -28,6 +28,11 @@ public enum CarriageNode: String, CaseIterable {
     case horseLegFrontRight = "Horse_Leg_FR"
     case horseLegRearLeft = "Horse_Leg_RL"
     case horseLegRearRight = "Horse_Leg_RR"
+    // 膝：挂在对应腿下，负角度对应小腿向后折（抬蹄）。
+    case horseKneeFrontLeft = "Horse_Knee_FL"
+    case horseKneeFrontRight = "Horse_Knee_FR"
+    case horseKneeRearLeft = "Horse_Knee_RL"
+    case horseKneeRearRight = "Horse_Knee_RR"
     case horseTail = "Horse_Tail"
 
     /// 会滚动的节点：绕本地 X 轴旋转。
@@ -40,7 +45,7 @@ public enum CarriageNode: String, CaseIterable {
         }
     }
 
-    /// 需要马匹步态驱动的节点。
+    /// 需要马匹步态驱动的肩/髋 pivot。
     public var leg: HorseLeg? {
         switch self {
         case .horseLegFrontLeft: return .frontLeft
@@ -50,6 +55,19 @@ public enum CarriageNode: String, CaseIterable {
         default: return nil
         }
     }
+
+    /// 需要马匹步态驱动的膝 pivot（同一条腿的下半段）。
+    public var knee: HorseLeg? {
+        switch self {
+        case .horseKneeFrontLeft: return .frontLeft
+        case .horseKneeFrontRight: return .frontRight
+        case .horseKneeRearLeft: return .rearLeft
+        case .horseKneeRearRight: return .rearRight
+        default: return nil
+        }
+    }
+
+    public var isHorseJoint: Bool { leg != nil || knee != nil }
 }
 
 /// 四条腿的枚举顺序，方便测试与驱动代码共用同一份"哪条腿"的映射。
@@ -109,22 +127,36 @@ public final class CarriageController {
         applyHorse(horse)
     }
 
-    /// 马匹：四条腿绕本地 X 轴摆动，脖子与尾巴做次级运动。
+    /// 马匹：肩/髋 pivot 摆动整条腿，膝 pivot 折小腿抬蹄，脖子与尾巴做次级运动。
     /// 每帧都整份写上去（包括 0），所以停稳后腿会自然回到站立姿势。
     private func applyHorse(_ horse: HorsePose) {
         guard let root else { return }
         let xAxis = SIMD3<Float>(1, 0, 0)
-        for node in CarriageNode.allCases where node.leg != nil {
-            guard let entity = root.findEntity(named: node.rawValue) else { continue }
-            let angle: Float
-            switch node.leg {
-            case .frontLeft: angle = horse.legFrontLeft
-            case .frontRight: angle = horse.legFrontRight
-            case .rearLeft: angle = horse.legRearLeft
-            case .rearRight: angle = horse.legRearRight
-            case .none: angle = 0
+
+        func shoulderAngle(_ leg: HorseLeg) -> Float {
+            switch leg {
+            case .frontLeft: return horse.legFrontLeft
+            case .frontRight: return horse.legFrontRight
+            case .rearLeft: return horse.legRearLeft
+            case .rearRight: return horse.legRearRight
             }
-            entity.orientation = simd_quatf(angle: angle, axis: xAxis)
+        }
+        func kneeAngle(_ leg: HorseLeg) -> Float {
+            switch leg {
+            case .frontLeft: return horse.kneeFrontLeft
+            case .frontRight: return horse.kneeFrontRight
+            case .rearLeft: return horse.kneeRearLeft
+            case .rearRight: return horse.kneeRearRight
+            }
+        }
+
+        for node in CarriageNode.allCases where node.isHorseJoint {
+            guard let entity = root.findEntity(named: node.rawValue) else { continue }
+            if let leg = node.leg {
+                entity.orientation = simd_quatf(angle: shoulderAngle(leg), axis: xAxis)
+            } else if let leg = node.knee {
+                entity.orientation = simd_quatf(angle: kneeAngle(leg), axis: xAxis)
+            }
         }
         if let neck = root.findEntity(named: CarriageNode.horseNeck.rawValue) {
             neck.orientation = simd_quatf(angle: horse.neck, axis: xAxis)

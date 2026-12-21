@@ -3,32 +3,52 @@
 //  PrincessAR
 //
 //  马匹的步态同样是**纯函数**：给定"已走过多少米"和"当前速度"，算出四条腿
-//  该摆多少度。和 CarriageMotion 一样不 import RealityKit 实体类型，所以能
-//  在模拟器里逐帧断言。
+//  的肩/髋角与膝角。和 CarriageMotion 一样不 import RealityKit 实体类型，
+//  所以能在模拟器里逐帧断言。
 //
 //  几何约定（与 `tools/usd_export/make_carriage.py` 的 `_build_horse` 一致）：
 //    * 马头朝 +Y，四条腿从髋/肩 pivot 向下延伸（本地 −Z）；
-//    * 腿 pivot 绕本地 X 轴旋转，正角度把马蹄甩向 +Y（向前）；
-//    * 小跑（trot）是**对角步**：左前与右后同相，右前与左后同相。
+//    * 肩/髋 pivot 绕本地 X 轴旋转，正角度把马蹄甩向 +Y（向前）；
+//    * 膝 pivot 挂在肩 pivot 下，负角度让小腿向后折（抬蹄），0 = 伸直；
+//    * 小跑（trot）是**对角步**：左前与右后同相，右前与左后同相；
+//    * 慢走（walk）是四拍步：左前 → 右后 → 右前 → 左后，相位依次差 90°。
 //
 
 import Foundation
+
+public enum HorseGaitKind: String, Equatable, Sendable {
+    case standing
+    case walk
+    case trot
+}
 
 /// 步态参数。默认值对应一匹 1.34 m 肩高、小跑节奏的积木马。
 public struct HorseGeometry: Equatable, Sendable {
     /// 一个完整步态周期走过的距离（米）。马腿摆一个来回约走 1.15 m。
     public var strideLength: Float
-    /// 全速时腿的最大摆角（弧度）。
+    /// 小跑全速时肩/髋的最大摆角（弧度）。
     public var legAmplitude: Float
+    /// 膝部最大折角（弧度，取正值，应用时取负）。
+    public var kneeAmplitude: Float
     /// 达到最大摆角所需的速度（米/秒）。低于它按比例减小。
     public var nominalSpeed: Float
+    /// 低于这个速度走四拍慢步，高于它切对角小跑。
+    public var walkTrotSpeed: Float
+    /// 慢步的摆幅系数：慢步本来就比小跑幅度小。
+    public var walkAmplitudeFactor: Float
 
     public init(strideLength: Float = 1.15,
                 legAmplitude: Float = 0.34,
-                nominalSpeed: Float = 1.4) {
+                kneeAmplitude: Float = 0.55,
+                nominalSpeed: Float = 1.4,
+                walkTrotSpeed: Float = 0.85,
+                walkAmplitudeFactor: Float = 0.62) {
         self.strideLength = strideLength
         self.legAmplitude = legAmplitude
+        self.kneeAmplitude = kneeAmplitude
         self.nominalSpeed = nominalSpeed
+        self.walkTrotSpeed = walkTrotSpeed
+        self.walkAmplitudeFactor = walkAmplitudeFactor
     }
 
     public static let blockout = HorseGeometry()
@@ -40,6 +60,10 @@ public struct HorsePose: Equatable, Sendable {
     public var legFrontRight: Float
     public var legRearLeft: Float
     public var legRearRight: Float
+    public var kneeFrontLeft: Float
+    public var kneeFrontRight: Float
+    public var kneeRearLeft: Float
+    public var kneeRearRight: Float
     /// 颈部俯仰（跟随速度，读出"用力拉车"的感觉）。
     public var neck: Float
     /// 尾巴左右摆。
@@ -47,6 +71,8 @@ public struct HorsePose: Equatable, Sendable {
 
     public static let rest = HorsePose(legFrontLeft: 0, legFrontRight: 0,
                                        legRearLeft: 0, legRearRight: 0,
+                                       kneeFrontLeft: 0, kneeFrontRight: 0,
+                                       kneeRearLeft: 0, kneeRearRight: 0,
                                        neck: 0, tail: 0)
 }
 
@@ -59,27 +85,66 @@ public enum HorseGait {
         return distance / stride * 2 * .pi
     }
 
+    /// 速度决定步态：站着不动 → standing，慢走 → walk，跑起来 → trot。
+    public static func gait(speed: Float, geometry: HorseGeometry = .blockout) -> HorseGaitKind {
+        guard speed > 0 else { return .standing }
+        return speed >= geometry.walkTrotSpeed ? .trot : .walk
+    }
+
     /// 速度 → 摆幅。速度为 0 时腿完全不动（停稳后就是"站着"），
-    /// 达到 nominalSpeed 时是满幅，中间线性过渡。
+    /// 达到 nominalSpeed 时是满幅，中间线性过渡；慢步另乘一个较小的系数。
     public static func amplitude(speed: Float, geometry: HorseGeometry = .blockout) -> Float {
         guard speed > 0 else { return 0 }
         let factor = min(speed / max(geometry.nominalSpeed, 0.01), 1)
-        return geometry.legAmplitude * factor
+        let gaitFactor = gait(speed: speed, geometry: geometry) == .walk
+            ? geometry.walkAmplitudeFactor
+            : 1
+        return geometry.legAmplitude * factor * gaitFactor
+    }
+
+    /// 每条腿在一个步态周期里的相位偏移。trot 只有两个相位（对角成对），
+    /// walk 有四个相位（四拍）。
+    static func phaseOffsets(gait: HorseGaitKind) -> (frontLeft: Float, frontRight: Float,
+                                                       rearLeft: Float, rearRight: Float) {
+        switch gait {
+        case .trot:
+            // 对角步：左前 + 右后 同相，右前 + 左后 同相。
+            return (0, .pi, .pi, 0)
+        case .walk:
+            // 四拍：左前 → 右后 → 右前 → 左后。
+            return (0, .pi, 1.5 * .pi, 0.5 * .pi)
+        case .standing:
+            return (0, 0, 0, 0)
+        }
     }
 
     /// 一帧马匹姿态。`speed` 由调用方按"这一帧走了多少米 ÷ 帧间隔"算出。
     public static func pose(distance: Float, speed: Float,
                             geometry: HorseGeometry = .blockout) -> HorsePose {
-        let p = phase(distance: distance, geometry: geometry)
         let a = amplitude(speed: speed, geometry: geometry)
         guard a > 0 else { return .rest }
-        let front = a * sin(p)
-        let rear = a * sin(p)
+        let p = phase(distance: distance, geometry: geometry)
+        let kind = gait(speed: speed, geometry: geometry)
+        let offsets = phaseOffsets(gait: kind)
+        let kneeAmp = geometry.kneeAmplitude * (a / max(geometry.legAmplitude, 0.001))
+
+        func legAngle(_ offset: Float) -> Float { a * sin(p + offset) }
+        // 抬蹄：只有腿在"向前摆"的那半圈才折膝，向后蹬地的半圈必须伸直，
+        // 否则马蹄会一直悬空、看起来像在滑行。
+        func kneeAngle(_ offset: Float) -> Float {
+            let swing = max(0, sin(p + offset))
+            return -kneeAmp * swing
+        }
+
         return HorsePose(
-            legFrontLeft: front,
-            legFrontRight: -front,
-            legRearLeft: -rear,
-            legRearRight: rear,
+            legFrontLeft: legAngle(offsets.frontLeft),
+            legFrontRight: legAngle(offsets.frontRight),
+            legRearLeft: legAngle(offsets.rearLeft),
+            legRearRight: legAngle(offsets.rearRight),
+            kneeFrontLeft: kneeAngle(offsets.frontLeft),
+            kneeFrontRight: kneeAngle(offsets.frontRight),
+            kneeRearLeft: kneeAngle(offsets.rearLeft),
+            kneeRearRight: kneeAngle(offsets.rearRight),
             neck: a * 0.18 * sin(2 * p),
             tail: a * 0.25 * sin(p)
         )

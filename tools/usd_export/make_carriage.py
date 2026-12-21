@@ -171,21 +171,28 @@ def _build_horse(root, nodes):
     nodes["Horse_Head"] = head_pivot
     nodes["Horse_Neck"] = neck_pivot
 
-    # Legs: pivot at hip/shoulder, upper + lower + hoof parented underneath.
+    # Legs: two joints per leg. Shoulder/hip pivot swings the whole leg (walk/trot),
+    # knee pivot folds the lower leg so the hoof lifts off the ground instead of
+    # dragging through it like a pool cue.
     legs = {}
     for tag, sy in (("F", 1), ("R", -1)):
         for side, sx in (("L", 1), ("R", -1)):
             name = f"Horse_Leg_{tag}{side}"
             y = HORSE_Y + (HORSE_FRONT_Y if sy > 0 else HORSE_REAR_Y)
             pivot = _empty(name, (sx * HORSE_LEG_X, y, HORSE_BELLY_Z), root, size=0.12)
-            _child_box(f"{name}_Upper", pivot, (0, 0, -0.22), (0.13, 0.14, 0.44), root,
+            _child_box(f"{name}_Upper", pivot, (0, 0, -0.21), (0.13, 0.14, 0.42), root,
                        bevel=0.03)
-            _child_box(f"{name}_Lower", pivot, (0, 0, -0.62), (0.095, 0.10, 0.40), root,
+            knee = _empty(f"Horse_Knee_{tag}{side}", (0, 0, -0.42), root, size=0.09)
+            knee.parent = pivot
+            knee.matrix_parent_inverse = Matrix.Identity(4)
+            knee.location = (0, 0, -0.42)
+            _child_box(f"{name}_Lower", knee, (0, 0, -0.19), (0.095, 0.10, 0.38), root,
                        bevel=0.03)
-            _child_box(f"{name}_Hoof", pivot, (0, 0.01, -0.83), (0.11, 0.15, 0.07), root,
+            _child_box(f"{name}_Hoof", knee, (0, 0.01, -0.40), (0.11, 0.15, 0.07), root,
                        bevel=0.02)
             legs[name] = pivot
             nodes[name] = pivot
+            nodes[f"Horse_Knee_{tag}{side}"] = knee
 
     # Tail: pivot at the rump top, hangs back and down.
     tail_pivot = _empty("Horse_Tail", (0, HORSE_Y - HORSE_BODY_L / 2 + 0.02, 1.30), root)
@@ -397,6 +404,13 @@ def build(report):
     report.check("horse_legs_are_pivots",
                  all(getattr(v, "type", None) == "EMPTY"
                      for k, v in nodes.items() if k.startswith("Horse_Leg_")),
+                 severity="error")
+    report.check("horse_four_knees",
+                 sum(1 for n in nodes if n.startswith("Horse_Knee_")) == 4,
+                 severity="error")
+    report.check("knees_are_pivots",
+                 all(getattr(v, "type", None) == "EMPTY"
+                     for k, v in nodes.items() if k.startswith("Horse_Knee_")),
                  severity="error")
     report.metric("horse", horse_spec)
     report.check("low_poly", triangles < 12000, {"triangles": triangles}, severity="warn")
