@@ -120,8 +120,11 @@ jobs:
       - name: Verify the screenshots are real frames
         if: always()
         run: |
-          python3 -m pip install --quiet --disable-pip-version-check pillow
-          python3 - <<'PY'
+          # runner 上的 python3 是 Homebrew 管理的（PEP 668：externally-managed），
+          # 直接用 pip 装包会被拒，所以走一次性 venv。
+          python3 -m venv "$RUNNER_TEMP/shotvenv"
+          "$RUNNER_TEMP/shotvenv/bin/python" -m pip install --quiet --disable-pip-version-check pillow
+          "$RUNNER_TEMP/shotvenv/bin/python" - <<'PY'
           import glob, sys
           from PIL import Image
           failures = []
