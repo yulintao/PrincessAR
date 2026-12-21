@@ -1063,3 +1063,57 @@ CI 的 `ios-build` 现在会额外产出一个**模拟器 .app 包**（artifact 
 - 只有一个"低头"方向，没有上坡/下坡（场景是平地，坡度参数没做）。
 - 车辕（`Shaft_L/R`）不跟着马身俯仰，低头时辕杆与马身连接处会有轻微穿插。
 - 真机 AR 仍零验收。
+
+---
+
+## 轮次 23：鬃毛成了次级运动（Horse_Mane pivot）
+
+### 问题
+
+鬃毛原来是一块焊在脖子上、跟着脖子一起硬转的薄楔形。真实马的鬃毛会比脖子
+**慢半拍**、幅度更小，这是"活物"和"板子"最容易被看出来的差别之一。
+
+### 改动（几何侧）
+
+| 位置 | 轮次 22 | 轮次 23 |
+| --- | --- | --- |
+| `Horse_Mane` | 网格，挂 `Horse_Neck` | **EMPTY pivot**，挂 `Horse_Neck`，原点与脖子 pivot 重合 |
+| `Horse_ManeMesh` | — | 新的放样网格名，挂 `Horse_Mane`（3 环 6 段、薄楔形，形状不变） |
+
+报告新增 2 条检查（17 → **19**）：`horse_mane_is_pivot`（必须是 EMPTY）、
+`horse_mane_follows_neck`（必须挂脖子），全部 true。
+一次踩坑：`_empty()` 的第三个参数是 **collection** 不是父节点，直接传 `neck_pivot`
+会 `AttributeError: 'Object' object has no attribute 'objects'`，要先在 root 里建再 `parent = ...`。
+
+### 改动（iOS 侧）
+
+| 位置 | 改动 |
+| --- | --- |
+| `HorseGeometry` | 新增 `maneAmplitude = 0.10`、`manePhaseLag = 0.6`（弧度） |
+| `HorsePose` | 新增 `mane`（默认 0，加在末尾） |
+| `HorseGait.pose` | `mane = maneAmplitude × ratio × sin(p − manePhaseLag)`：比脖子晚 0.6 rad 到峰值 |
+| `CarriageNode` | 新增 `.horseMane = "Horse_Mane"`（契约节点 23 → 24） |
+| `CarriageController` | `applyHorse` 里按 `HorsePose.mane` 绕本地 X 轴写 `Horse_Mane` 朝向 |
+
+### 验证
+
+- 本地 Blender：19 条检查全 true，5,388 三角 / 114 mesh；`Carriage.usdz` 89,034 B；
+  渲染 `round23_head.png` 核对：鬃毛仍在颈脊上、形状未变形。
+- 远程 GitHub Actions：提交 `6eda33e` → run `50748114150` success，
+  `Executed 125 tests, with 1 test skipped and 0 failures`；
+  产物 `PrincessAR-simulator.zip` = 16,059,517 B。
+
+### 新增的 3 条测试
+
+1. `testManeLagsBehindTheNeck`：静止为 0；60 个采样点里幅度不超配置；
+   鬃毛峰值出现的采样点必须**晚于**脖子峰值。
+2. `testManeScalesWithSpeed`：半速幅度更小但非零。
+3. `testManePivotSwingsAndResets`（控制器）：`Horse_Mane` 存在、父节点是 `Horse_Neck`、
+   按 `mane` 转到对应角、`.rest` 归零。
+
+### 仍然不算完整
+
+- 鬃毛仍是一块整体楔形，不会分绺、不会在风里散开；只有一根 pivot，没有分段。
+- `manePhaseLag` 是常数，不随速度变化（真实高速时滞后会更明显）。
+- 尾巴只有左右甩（Z 轴），没有跟着马身俯仰做上下拖曳。
+- 真机 AR 仍零验收。
