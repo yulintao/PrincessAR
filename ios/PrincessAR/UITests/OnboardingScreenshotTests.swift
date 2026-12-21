@@ -91,11 +91,22 @@ final class OnboardingScreenshotTests: XCTestCase {
         let picker = app.navigationBars["选择舞蹈"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5), "点了「舞蹈」但选择页没出现")
         capture(name: "ui-06-dance-picker", note: "舞蹈清单页")
-        let firstRow = app.cells.firstMatch
-        if firstRow.waitForExistence(timeout: 3) {
-            firstRow.tap()
-            Thread.sleep(forTimeInterval: 1)
+
+        // 选中一行之后，清单必须真的收回去——上一次点 cell 没生效，
+        // 结果 ui-06/07/08 三张字节完全相同。改成按行里的按钮点，并断言 sheet 消失。
+        let namedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "风格舞蹈")).firstMatch
+        if namedRow.waitForExistence(timeout: 3) {
+            namedRow.tap()
+        } else if app.cells.firstMatch.waitForExistence(timeout: 2) {
+            app.cells.firstMatch.tap()
         }
+        if !picker.waitForNonExistence(timeout: 4) {
+            // 兜底：滑动收回，保证后面的截图不是同一张 sheet。
+            picker.swipeDown()
+            _ = picker.waitForNonExistence(timeout: 3)
+        }
+        XCTAssertFalse(picker.exists, "选中舞蹈后清单没收回去，说明点选没生效")
+        Thread.sleep(forTimeInterval: 1)
         capture(name: "ui-07-after-pick", note: "选完舞蹈、清单收回之后")
 
         // 4) 重置：兜底路径上最后一次确认状态机没卡死。
