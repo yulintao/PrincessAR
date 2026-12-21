@@ -181,15 +181,19 @@ final class CarriageControllerTests: XCTestCase {
                       tail: 0, bodyLift: 0, bodyPitch: pitch)
         }
 
+        // 腿 pivot 自带角度（静止朝向不是单位四元数），先写一帧俯仰为 0 的姿态，
+        // 把腿的基准朝向记下来，再检查俯仰有没有把它带走。
+        controller.apply(.rest, horse: pose(0))
+        let legBase = leg.orientation(relativeTo: nil)
+
         for _ in 0..<3 {
             controller.apply(.rest, horse: pose(-0.06))
         }
         let rel = body.orientation(relativeTo: nil) * base.inverse
         XCTAssertEqual(abs(rel.angle), 0.06, accuracy: 1e-4, "俯仰角不能被反复应用叠成 3 倍")
         XCTAssertEqual(abs(rel.axis.y), 0, accuracy: 1e-3, "俯仰轴必须是水平的（车身横轴）")
-        XCTAssertEqual(abs(leg.orientation(relativeTo: nil).angle), 0, accuracy: 1e-4,
-                       "腿不能跟着马身转")
-
+        XCTAssertEqual(abs((leg.orientation(relativeTo: nil) * legBase.inverse).angle), 0,
+                       accuracy: 1e-4, "腿不能跟着马身转")
         controller.apply(.rest)
         XCTAssertEqual(abs((body.orientation(relativeTo: nil) * base.inverse).angle), 0,
                        accuracy: 1e-4, "停稳后要回到静止朝向")
