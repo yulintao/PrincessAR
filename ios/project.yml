@@ -94,6 +94,8 @@ schemes:
       config: Debug
       gatherCoverageData: true
       targets:
-        # UI 测试不进默认 test，否则普通单测那一步会顺带跑起模拟器交互，
-        # 拖长每一步。CI 里单独用 `-only-testing:PrincessAR-UITests` 调它。
+        # 必须在 scheme 的 test action 里，否则 `-only-testing:PrincessAR-UITests`
+        # 会直接报 "isn't a member of the specified test plan or scheme"。
+        # 但单测那一步会显式 `-only-testing:PrincessAR-Tests`，所以不会被拖着跑。
         - PrincessAR-Tests
+        - PrincessAR-UITests
