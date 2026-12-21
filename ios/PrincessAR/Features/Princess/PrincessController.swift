@@ -69,17 +69,26 @@ public final class PrincessController {
 
     /// 后台解码版本的装载。10.7 MB / 772 关节的 USDZ 在主线程同步解码会把界面卡住十几秒
     /// （模拟器上尤其明显：点什么都"没反应"）。预览舞台走这条。
+    ///
+    /// 注意：RealityKit 的 `Entity.loadAsync(named:in:)` 返回的是 Combine 的 `LoadRequest`，
+    /// 不是 async 函数（拿它直接 await 会得到 LoadRequest 本身），所以这里把同步装载
+    /// 丢到后台队列，再用 continuation 接回来。
     public func loadModelAsync(bundle: Bundle = .main) async throws -> Entity {
-        do {
-            let loaded = try await Entity.loadAsync(named: modelName, in: bundle)
-            loaded.name = "princess"
-            entity = loaded
-            animator.entity = loaded
-            baseScale = loaded.transform.scale
-            return loaded
-        } catch {
-            throw ModelError.modelMissing(modelName)
+        let name = modelName
+        let loaded: Entity = try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    continuation.resume(returning: try Entity.load(named: name, in: bundle))
+                } catch {
+                    continuation.resume(throwing: ModelError.modelMissing(name))
+                }
+            }
         }
+        loaded.name = "princess"
+        entity = loaded
+        animator.entity = loaded
+        baseScale = loaded.transform.scale
+        return loaded
     }
 
     public func unloadModel() {
