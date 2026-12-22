@@ -195,7 +195,7 @@ enum PreviewStageBuilder {
                                        PreviewStageLayout.princessPosition.z)
         if let alpha = radialAlphaTexture() {
             var material = UnlitMaterial()
-            material.color = .init(tint: .black, texture: alpha)
+            material.color = .init(tint: .black, texture: MaterialParameters.Texture(alpha))
             shadow.model?.materials = [material]
         }
 
@@ -245,7 +245,7 @@ enum PreviewStageBuilder {
             let bottom = look.background.blended(with: .black, ratio: 0.55)
             if let texture = backdropTexture(top: top, bottom: bottom) {
                 var material = UnlitMaterial()
-                material.color = .init(tint: .white, texture: texture)
+                material.color = .init(tint: .white, texture: MaterialParameters.Texture(texture))
                 backdrop.model?.materials = [material]
             }
         }
