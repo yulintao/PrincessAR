@@ -126,7 +126,7 @@ public struct PreviewStageView: UIViewRepresentable {
     }
 }
 
-/// 场景搭建：地台 + 相机 + 两盏灯。全部按 `PreviewStageLayout` 的数值摆。
+/// 场景搭建：地台 + 背幕 + 相机 + 三盏灯。全部按 `PreviewStageLayout` 的数值摆。
 enum PreviewStageBuilder {
 
     @MainActor
@@ -172,19 +172,29 @@ enum PreviewStageBuilder {
 
         root.addChild(floor)
 
-        // 接地阴影：两层半透明圆盘。之前的画面里她像"贴纸悬空"，
-        // 根因就是脚下没有任何暗部，模型不投影、地台也没有接触暗。
-        // 圆盘不参与光照、只压暗地面，成本几乎为零，但"站住了"的观感立刻成立。
+        // 背幕：一块立在远处的渐变板。之前背景是纯色，人物边缘和背景没有分离感，
+        // 看着像贴在色块上；一块带竖向渐变的背幕能立刻把画面读成"舞台"。
+        let backdrop = ModelEntity(
+            mesh: .generatePlane(width: 9.0, depth: 5.5),
+            materials: [SimpleMaterial(color: .black, isMetallic: false)]
+        )
+        backdrop.name = "Preview.backdrop"
+        backdrop.position = SIMD3<Float>(0, 1.6, -6.5)
+        // 平面默认朝 +Y，绕 X 轴转 90° 把它立起来正对相机。
+        backdrop.orientation = simd_quatf(angle: .pi / 2, axis: SIMD3<Float>(1, 0, 0))
+
+        // 接地阴影：两层半透明圆盘（用圆柱做，方片会在脚下切出直角）。
+        // 之前她像"贴纸悬空"，根因就是脚下没有任何暗部。
         let shadowOuter = ModelEntity(
-            mesh: .generatePlane(width: 0.95, depth: 0.95),
-            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.30), isMetallic: false)]
+            mesh: .generateCylinder(height: 0.004, radius: 0.55),
+            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.32), isMetallic: false)]
         )
         shadowOuter.name = "Preview.shadow.outer"
         shadowOuter.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.006,
                                             PreviewStageLayout.princessPosition.z)
         let shadowInner = ModelEntity(
-            mesh: .generatePlane(width: 0.5, depth: 0.5),
-            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.28), isMetallic: false)]
+            mesh: .generateCylinder(height: 0.004, radius: 0.32),
+            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.30), isMetallic: false)]
         )
         shadowInner.name = "Preview.shadow.inner"
         shadowInner.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.008,
@@ -202,6 +212,7 @@ enum PreviewStageBuilder {
                       from: SIMD3<Float>(1.8, 2.2, -0.6),
                       relativeTo: nil)
 
+        root.addChild(backdrop)
         root.addChild(shadowOuter)
         root.addChild(shadowInner)
         root.addChild(rimLight)
@@ -229,6 +240,37 @@ enum PreviewStageBuilder {
         if let rim = arView.scene.findEntity(named: "Preview.rimLight") {
             rim.components.set(DirectionalLightComponent(color: look.rim, intensity: 1400))
         }
+        if let backdrop = arView.scene.findEntity(named: "Preview.backdrop") as? ModelEntity {
+            // 背幕上浅下深、底部掺一点主题色：人物上半身有对比，脚下有暗部，
+            // 轮廓光和头发才能从背景里"浮"出来。
+            let top = look.background.blended(with: look.rim, ratio: 0.35)
+            let bottom = look.background.blended(with: .black, ratio: 0.55)
+            if let texture = backdropTexture(top: top, bottom: bottom) {
+                var material = SimpleMaterial(color: .white, isMetallic: false)
+                material.color = .texture(texture)
+                material.roughness = .float(0.95)
+                backdrop.model?.materials = [material]
+            }
+        }
+    }
+
+    /// 生成竖向线性渐变的贴图，给背幕用。RealityKit 的 SimpleMaterial 只有单色，
+    /// 想要"舞台灯打在背景上"的观感就得自己烘一张图。
+    private static func backdropTexture(top: UIColor, bottom: UIColor, size: CGFloat = 512) -> TextureResource? {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
+        let image = renderer.image { context in
+            let cg = context.cgContext
+            let colors = [top.cgColor, bottom.cgColor] as CFArray
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                            colors: colors,
+                                            locations: [0, 1]) else { return }
+            cg.drawLinearGradient(gradient,
+                                  start: CGPoint(x: size / 2, y: 0),
+                                  end: CGPoint(x: size / 2, y: size),
+                                  options: [])
+        }
+        guard let cgImage = image.cgImage else { return nil }
+        return try? TextureResource.generate(from: cgImage, options: .init(semantic: .color))
     }
 
     /// 低模是一个"只有网格、没有贴图"的 usdc（`make_preview_lod.py` 把贴图压掉了，
@@ -316,5 +358,20 @@ enum PreviewStageBuilder {
             count += model.parts.count
         }
         return count
+    }
+}
+
+extension UIColor {
+    /// 在 RGB 空间里按比例混进另一种颜色。用来从主题背景色推出背幕的上下两端。
+    func blended(with other: UIColor, ratio: CGFloat) -> UIColor {
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        other.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        let t = min(max(ratio, 0), 1)
+        return UIColor(red: r1 + (r2 - r1) * t,
+                       green: g1 + (g2 - g1) * t,
+                       blue: b1 + (b2 - b1) * t,
+                       alpha: a1 + (a2 - a1) * t)
     }
 }
