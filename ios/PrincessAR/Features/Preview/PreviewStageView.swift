@@ -183,22 +183,21 @@ enum PreviewStageBuilder {
         // 平面默认朝 +Y，绕 X 轴转 90° 把它立起来正对相机。
         backdrop.orientation = simd_quatf(angle: .pi / 2, axis: SIMD3<Float>(1, 0, 0))
 
-        // 接地阴影：两层半透明圆盘（用圆柱做，方片会在脚下切出直角）。
-        // 之前她像"贴纸悬空"，根因就是脚下没有任何暗部。
-        let shadowOuter = ModelEntity(
-            mesh: .generateCylinder(height: 0.004, radius: 0.55),
-            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.32), isMetallic: false)]
+        // 接地阴影：一张带径向透明度渐变的贴图（中心深、边缘透明）。
+        // 之前她像"贴纸悬空"，根因就是脚下没有任何暗部；直接用方形圆盘会在脚下切出直角，
+        // 所以用 alpha 渐变做出没有硬边的接触暗。`generateCylinder` 要 iOS 18，这里不能用。
+        let shadow = ModelEntity(
+            mesh: .generatePlane(width: 1.25, depth: 1.25),
+            materials: [SimpleMaterial(color: .black, isMetallic: false)]
         )
-        shadowOuter.name = "Preview.shadow.outer"
-        shadowOuter.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.006,
-                                            PreviewStageLayout.princessPosition.z)
-        let shadowInner = ModelEntity(
-            mesh: .generateCylinder(height: 0.004, radius: 0.32),
-            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.30), isMetallic: false)]
-        )
-        shadowInner.name = "Preview.shadow.inner"
-        shadowInner.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.008,
-                                            PreviewStageLayout.princessPosition.z)
+        shadow.name = "Preview.shadow"
+        shadow.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.006,
+                                       PreviewStageLayout.princessPosition.z)
+        if let alpha = radialAlphaTexture() {
+            var material = UnlitMaterial()
+            material.color = .init(tint: .black, texture: alpha)
+            shadow.model?.materials = [material]
+        }
 
         // 轮廓光：从背后偏侧打过来，勾出发梢/披风的边。
         // 只靠正面两盏灯时，银发和浅色裙片会糊成一片，看不出材质层次。
@@ -213,8 +212,7 @@ enum PreviewStageBuilder {
                       relativeTo: nil)
 
         root.addChild(backdrop)
-        root.addChild(shadowOuter)
-        root.addChild(shadowInner)
+        root.addChild(shadow)
         root.addChild(rimLight)
         root.addChild(camera)
         root.addChild(keyLight)
@@ -241,17 +239,36 @@ enum PreviewStageBuilder {
             rim.components.set(DirectionalLightComponent(color: look.rim, intensity: 1400))
         }
         if let backdrop = arView.scene.findEntity(named: "Preview.backdrop") as? ModelEntity {
-            // 背幕上浅下深、底部掺一点主题色：人物上半身有对比，脚下有暗部，
-            // 轮廓光和头发才能从背景里"浮"出来。
+            // 背幕上浅下深、另一端掺主题亮色：人物上半身有对比、脚下有暗部，
+            // 轮廓光和头发才能从背景里"浮"出来。背幕用 Unlit，不吃灯光，纯粹当背景板。
             let top = look.background.blended(with: look.rim, ratio: 0.35)
             let bottom = look.background.blended(with: .black, ratio: 0.55)
             if let texture = backdropTexture(top: top, bottom: bottom) {
-                var material = SimpleMaterial(color: .white, isMetallic: false)
-                material.color = .texture(texture)
-                material.roughness = .float(0.95)
+                var material = UnlitMaterial()
+                material.color = .init(tint: .white, texture: texture)
                 backdrop.model?.materials = [material]
             }
         }
+    }
+
+    /// 径向 alpha 渐变（中心不透明、边缘全透明），用来给脚下铺一层没有硬边的接触暗。
+    private static func radialAlphaTexture(size: CGFloat = 256) -> TextureResource? {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
+        let image = renderer.image { context in
+            let cg = context.cgContext
+            let colors = [UIColor(white: 1, alpha: 0.85).cgColor,
+                          UIColor(white: 1, alpha: 0).cgColor] as CFArray
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                            colors: colors,
+                                            locations: [0, 1]) else { return }
+            let center = CGPoint(x: size / 2, y: size / 2)
+            cg.drawRadialGradient(gradient,
+                                  startCenter: center, startRadius: 0,
+                                  endCenter: center, endRadius: size / 2,
+                                  options: [])
+        }
+        guard let cgImage = image.cgImage else { return nil }
+        return try? TextureResource.generate(from: cgImage, options: .init(semantic: .color))
     }
 
     /// 生成竖向线性渐变的贴图，给背幕用。RealityKit 的 SimpleMaterial 只有单色，
