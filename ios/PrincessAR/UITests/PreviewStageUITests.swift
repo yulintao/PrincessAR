@@ -32,23 +32,23 @@ final class PreviewStageUITests: XCTestCase {
         capture(name: "ui-09-preview-stage", note: "预览舞台（等了 15 s）")
 
         // 2) 状态机必须走到待机态。这一步等于断言：USDZ 装载 + 舞台落位都成功。
-        //    10.76 MB / 772 关节的模型在模拟器上解码很慢，给到 60 s；
-        //    中途每 20 s 记一条日志，红了能直接看出到底卡在多久。
+        //    10.76 MB / 772 关节的模型在模拟器上解码很慢，给到 150 s；
+        //    每 15 s 记一条（含 stageDiag 探针），红了能直接看出卡在哪一步、等了多久。
         let started = Date()
         var reached = false
-        while Date().timeIntervalSince(started) < 60 {
+        while Date().timeIntervalSince(started) < 150 {
             if app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "待机")).firstMatch.exists {
                 reached = true
                 break
             }
-            print("still loading after \(Int(Date().timeIntervalSince(started))) s: \(statusLabel(app))")
-            Thread.sleep(forTimeInterval: 20)
+            print("still loading after \(Int(Date().timeIntervalSince(started))) s: \(statusLabel(app)) diag=\(stageDiag(app))")
+            Thread.sleep(forTimeInterval: 15)
         }
         if !reached {
             print("static texts = \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
-            capture(name: "ui-10-preview-stuck", note: "等了 60 s 还没到待机态")
+            capture(name: "ui-10-preview-stuck", note: "等了 150 s 还没到待机态")
         }
-        XCTAssertTrue(reached, "预览舞台没进入待机态，状态栏停在：\(statusLabel(app))")
+        XCTAssertTrue(reached, "预览舞台没进入待机态，状态栏停在：\(statusLabel(app)) 探针：\(stageDiag(app))")
 
         // 3) 不该再弹「AR 暂时不可用」——预览路径不是错误路径。
         XCTAssertFalse(app.alerts.count > 0, "预览模式下不该弹 AR 错误框")
@@ -62,6 +62,13 @@ final class PreviewStageUITests: XCTestCase {
             .matching(identifier: "statusBanner")
             .firstMatch
         return banner.exists ? banner.label : "(找不到状态栏)"
+    }
+
+    private func stageDiag(_ app: XCUIApplication) -> String {
+        let probe = app.descendants(matching: .any)
+            .matching(identifier: "stageDiag")
+            .firstMatch
+        return probe.exists ? probe.label : "(没有探针)"
     }
 
     private func capture(name: String, note: String) {

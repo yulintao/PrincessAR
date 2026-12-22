@@ -31,6 +31,14 @@ public struct RootView: View {
                 topStatus
                 if !PrincessARViewModel.isARSupported {
                     previewBadge
+                    // 装载探针：CI 截图里能直接读到"卡在第几步、等了几秒"。
+                    if viewModel.isPreviewMode && !viewModel.stageDiag.isEmpty {
+                        Text(viewModel.stageDiag)
+                            .font(.system(size: 9, weight: .regular, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.horizontal, 8)
+                            .accessibilityIdentifier("stageDiag")
+                    }
                 }
                 Spacer()
                 if let toast = viewModel.toast {

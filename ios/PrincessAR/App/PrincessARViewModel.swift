@@ -33,6 +33,10 @@ public final class PrincessARViewModel: ObservableObject {
     @Published public private(set) var isSavingPhoto = false
     /// 这台设备跑不了 AR（模拟器、无 ARKit 机型）时，改走非 AR 预览舞台。
     @Published public private(set) var isPreviewMode = false
+    /// 预览舞台的装载探针：每一步都带时间戳，直接显示在界面上。
+    /// CI 里"舞台空着"的时候，这一行就是唯一能告诉我们卡在第几步的证据
+    /// （截图看不出线程状态，日志也拿不到 App 的 stdout）。
+    @Published public private(set) var stageDiag: String = ""
 
     /// ARKit 的世界跟踪在这台设备上到底能不能用。模拟器上恒为 false。
     public static var isARSupported: Bool { ARWorldTrackingConfiguration.isSupported }
@@ -53,6 +57,8 @@ public final class PrincessARViewModel: ObservableObject {
 
     private weak var arView: ARView?
     private var activeGesture: GestureIntent?
+    /// 预览舞台探针的起点（第一次 stageMark 时打点）。
+    private var stageClockStart: Date?
     private var entranceTimer: Timer?
     private var toastTimer: Timer?
     /// 由 ARContainerView 在挂载 ARView 时注入；测试里可以塞一个假的返回图。
@@ -264,17 +270,74 @@ public final class PrincessARViewModel: ObservableObject {
         guard !Self.isARSupported else { return } // 能跑 AR 就别抢 AR 的活
         isPreviewMode = true
         guard stateMachine.state == .loading else { return }
+        stageClockStart = Date()
+        stageDiag = ""
         stateMachine.transition(to: .detecting, reason: "preview stage")
 
-        do {
-            // 预览舞台走低模：完整模型在模拟器上解码超过 2 分钟，舞台上会长时间没人。
-            let entity = try await princess.loadModelAsync(named: PrincessAssets.previewModelName)
-            registerBuiltInClips()
-            try placePrincessOnStage(entity)
-            isPrincessLoaded = true
-        } catch {
-            stateMachine.fail("模型装载失败：\(error)")
+        // 解码放在它自己的任务里，本体每秒检查一次。
+        // 这样"到底等了几秒"是可见的（stageDiag），而不是一个看不见的 await 黑洞。
+        stageMark("lod:begin")
+        let box = StageLoadBox()
+        let loadTask: Task<Entity?, Never> = Task { @MainActor in
+            do {
+                let loaded = try await self.princess.loadModelAsync(named: PrincessAssets.previewModelName)
+                box.entity = loaded
+                box.finished = true
+                return loaded
+            } catch {
+                box.failure = error
+                box.finished = true
+                return nil
+            }
         }
+
+        var seconds = 0
+        while !box.finished && seconds < 150 {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            seconds += 1
+            if seconds % 5 == 0 { stageMark("lod:waiting\(seconds)s") }
+        }
+
+        if let entity = box.entity {
+            stageMark("lod:ok")
+            registerBuiltInClips()
+            stageMark("clips:ok")
+            do {
+                try placePrincessOnStage(entity)
+                isPrincessLoaded = true
+                stageMark("idle")
+            } catch {
+                stageMark("place:fail")
+                stateMachine.fail("舞台落位失败：\(error)")
+            }
+            return
+        }
+
+        if box.finished {
+            stageMark("lod:fail")
+            let reason = box.failure.map { String(describing: $0) } ?? "unknown"
+            stateMachine.fail("模型装载失败：\(reason)")
+            return
+        }
+
+        // 150 s 还没回来：如实报错，但解码任务不掐——它要是后来回来了，也把人立上台。
+        stageMark("lod:timeout150s")
+        stateMachine.fail("低模解码超过 150 s（模拟器 Metal）")
+        Task { @MainActor in
+            if let entity = await loadTask.value {
+                self.isPrincessLoaded = true
+                self.stageMark("late:lod:ok")
+                self.registerBuiltInClips()
+                try? self.placePrincessOnStage(entity)
+            }
+        }
+    }
+
+    /// 装载探针：记录"第几步、起点后多少毫秒"。
+    private func stageMark(_ step: String) {
+        if stageClockStart == nil { stageClockStart = Date() }
+        let ms = Int(Date().timeIntervalSince(stageClockStart ?? Date()) * 1000)
+        stageDiag = stageDiag.isEmpty ? "\(step)@\(ms)ms" : stageDiag + " → \(step)@\(ms)ms"
     }
 
     /// 预览舞台上的落位：用 `PreviewStageLayout.princessPosition` 这个确定的坐标，
@@ -613,4 +676,11 @@ public final class PrincessARViewModel: ObservableObject {
 
 private extension CGFloat {
     var floatValue: Float { Float(self) }
+}
+
+/// 后台解码任务的回传箱：主线程每秒读一次 `finished`，不用无保护的共享状态。
+final class StageLoadBox: @unchecked Sendable {
+    var entity: Entity?
+    var failure: Error?
+    var finished = false
 }
