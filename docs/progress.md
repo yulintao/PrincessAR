@@ -1460,3 +1460,68 @@ distinct frames = 4 / 6
   不能当作已实现。
 - 仍然不算完整：真机 AR 零验收；交付物是模拟器 `.app`，不是签名 `.ipa`。
 
+
+## 轮次 32：把“她为什么不出现”测出来；接入 iOS 设备端 AI 对话
+
+### 1. 探针（stageDiag）：把不可见的 await 变成一行可读的证据
+
+预览舞台的等待过程原来是纯黑箱，截图只能看出“台上没人”。本轮在
+`PrincessARViewModel` 增加 `stageDiag`，每一步带毫秒时间戳，并显示在
+`previewBadge` 下面（`accessibilityIdentifier("stageDiag")`），UI 测试每次轮询把它打印出来。
+
+CI run `50951136210` 实测输出：
+
+    lod:begin@1ms → lod:ok@2021ms → clips:ok@2247ms → idle@2254ms
+
+结论：低模 **2 秒解码完**，落位、动作注册、待机在 2.3 秒内全走完——状态机没问题。
+同时新增单元测试 `PreviewModelLoadTests`：`Entity.load(named:)` 同步解码 **203 ms**，
+包围盒 `1.54 × 0.98 × 0.55 m`。**资源是好的，问题在渲染。**
+
+### 2. 根因：低模的材质引用是断的，RealityKit 整块不画
+
+`make_preview_lod.py` 压掉贴图后，`.usdc` 里的材质仍引用不存在的贴图文件。
+RealityKit 遇到解析不了的贴图不会报错，而是**整块不出像素**——背景和地台照常渲染，
+人却完全透明。这就是“舞台空着但状态是待机”的全部原因。
+
+修法：落位后 `PreviewStageBuilder.solidify(_:)` 递归遍历实体树，把每个
+`ModelComponent` 的材质换成珍珠白 `SimpleMaterial`（0.93/0.90/0.97，roughness 0.55）。
+预览舞台本来就不追求纹理，先保证“人真的在台上”。
+
+顺带修掉一条测试自身的 bug：UI 测试用 `statusBanner` 的 label 判“待机”，而 SwiftUI 给
+那个 identifier 取出来的元素 label 是 `Rectangular Selection`；改成扫全部静态文本。
+
+### 3. 新增：iOS 端 AI 人物交互（§4.7）
+
+- `Core/AI/PersonaService.swift`：`ChatMessage`、`PersonaResponding` 协议、
+  `ScriptedPersonaService`（确定性离线兜底）、`PersonaRouter`（选后端并记录原因）。
+- `Core/AI/FoundationModelsPersona.swift`：真的调用 Apple **Foundation Models**
+  （设备端大模型，iOS 26+，`#if canImport` + `@available(iOS 26.0, *)` 双层保护），
+  固定人设 instructions、复用 `LanguageModelSession` 维护多轮上下文、`resetContext()`。
+  **对话不出设备、不联网。**
+- `UI/ChatPanelView.swift`：对话面板（记录区 + 三个快捷话术 + 输入框），
+  identifier：`chatButton` / `chatLog` / `chatInput` / `chatSend` / `chatQuick0..2` /
+  `chatUserBubble` / `chatPrincessBubble` / `chatThinking`。
+- `PrincessARViewModel`：`chat`、`isResponding`、`aiBackendLabel`、`persona`、
+  `sendChat(_:)`（先上屏自己的话再等回复）、`speak(_:)`（AVSpeechSynthesizer 中文 TTS，
+  不联网）、`stopSpeaking()`；`pause()` 一并停口播。
+- HUD 增加「对话」按钮；对话 sheet 挂根视图、舞蹈 sheet 挂 HUD 层——
+  同一层连续链两个 `.sheet` 只有最后一个能弹，这是 SwiftUI 的老毛病。
+- 测试：`Tests/PersonaServiceTests.swift`（7 条：固定文案、自报姓名、空白拒绝、
+  指令指向真实按钮、多轮不重复、后端选择如实、脚本确定性）；
+  `UITests/ChatUITests.swift`（打开面板 → 快捷话术 → 断言公主回话 → 再发第二条，
+  留 `ui-12-ai-chat`、`ui-13-ai-chat-second-turn`）。
+
+### 4. CI 机型统一
+
+`runs-on` 统一到最新镜像 **`macos-26`**。查明：`macos-13`（2025-12-04）、
+`macos-14`（2026-11-02）均已退役，之前几次 “job was not acquired by Runner of type hosted”
+是队列拿不到机器，不是代码问题；换 `macos-26` 后立即拿到 runner。另加 `concurrency`
+取消同分支旧队列，避免重复排队互相挤占名额。
+
+### 已验证与未验证（照实写）
+
+- 已验证：低模 2 s 解码、状态机 2.3 s 到待机（CI 日志原文）；低模同步解码 203 ms、包围盒 1.54 m（单测）。
+- 未验证（截至本轮提交时）：材质覆盖后公主是否真的出现在 `ui-09` 里——CI 还在跑；
+  对话面板的端到端回复也等这一轮 CI。
+- 模拟器上 Apple Intelligence 不可用，所以 CI 走的是脚本后端；**设备端模型只有真机（iOS 26 +
+  已开启 Apple Intelligence）才能验证**，这一条依旧零验收。

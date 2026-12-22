@@ -7,6 +7,7 @@
 //
 
 import ARKit
+import AVFoundation
 import Combine
 import Foundation
 import RealityKit
@@ -37,6 +38,21 @@ public final class PrincessARViewModel: ObservableObject {
     /// CI 里"舞台空着"的时候，这一行就是唯一能告诉我们卡在第几步的证据
     /// （截图看不出线程状态，日志也拿不到 App 的 stdout）。
     @Published public private(set) var stageDiag: String = ""
+
+    // MARK: - AI 人物交互（§4.7）
+
+    /// 和公主的对话记录。用户说的话、公主回的话都在这里，界面只读。
+    @Published public private(set) var chat: [ChatMessage] = []
+    /// 公主正在“想”——按钮据此禁用，避免连点出一堆回复。
+    @Published public private(set) var isResponding = false
+    /// 这一轮回复到底是谁生成的（设备端模型 / 脚本）。界面上如实显示，不冒充 AI。
+    @Published public private(set) var aiBackendLabel: String = PersonaRouter.lastResolutionNote
+
+    /// 对话后端：能用 iOS 26 的设备端模型就用，否则退回确定性脚本。
+    public lazy var persona: PersonaResponding = PersonaRouter.makeDefault()
+
+    /// 让公主“出声”。设备端 TTS，不联网。
+    private let speech = AVSpeechSynthesizer()
 
     /// ARKit 的世界跟踪在这台设备上到底能不能用。模拟器上恒为 false。
     public static var isARSupported: Bool { ARWorldTrackingConfiguration.isSupported }
@@ -382,9 +398,50 @@ public final class PrincessARViewModel: ObservableObject {
         }
     }
 
+    /// 发一句话给公主，等她回答。
+    ///
+    /// 注意顺序：先把自己的话进列表，再等后端——这样 UI 上“我说了、她还在想”
+    /// 是可见的，而不是点完按钮一片死寂。
+    public func sendChat(_ raw: String) async {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isResponding else { return }
+
+        isResponding = true
+        chat.append(ChatMessage(speaker: .user, text: text))
+
+        do {
+            let reply = try await persona.reply(to: text, history: chat)
+            chat.append(ChatMessage(speaker: .princess, text: reply, backend: persona.backendLabel))
+            aiBackendLabel = persona.backendLabel
+            speak(reply)
+            // 说话时别僵成雕像：待机动作在跑，她才像个活人。
+            if stateMachine.state == .idle { _ = try? princess.playIdle() }
+        } catch {
+            chat.append(ChatMessage(speaker: .princess,
+                                    text: "……（她没能开口：\(error)）",
+                                    backend: "错误"))
+        }
+
+        isResponding = false
+    }
+
+    /// 设备端 TTS 朗读。失败就安静地失败——声音不是这条功能的前提。
+    public func speak(_ text: String) {
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+        utterance.rate = 0.48
+        utterance.pitchMultiplier = 1.12
+        speech.speak(utterance)
+    }
+
+    public func stopSpeaking() {
+        speech.stopSpeaking(at: .immediate)
+    }
+
     public func pause() {
         sessionController.pauseSession()
         audioManager.pauseMusic()
+        stopSpeaking()
     }
 
     public func resume() {

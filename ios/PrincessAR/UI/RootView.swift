@@ -11,6 +11,7 @@ public struct RootView: View {
 
     @StateObject private var viewModel = PrincessARViewModel()
     @State private var showsDancePicker = false
+    @State private var showsChat = false
     @State private var showsOnboarding = OnboardingTips.shouldShow()
 
     public init() {}
@@ -73,8 +74,10 @@ public struct RootView: View {
         } message: { message in
             Text(message)
         }
-        .sheet(isPresented: $showsDancePicker) {
-            DancePickerView(viewModel: viewModel, isPresented: $showsDancePicker)
+        // 两个 sheet 必须挂在不同的视图上：同一层连续链两个 .sheet，
+        // 只有最后那个能弹出来（SwiftUI 的老毛病）。
+        .sheet(isPresented: $showsChat) {
+            ChatPanelView(viewModel: viewModel, isPresented: $showsChat)
         }
         // 兜底：不管 sheet 里的 Button 有没有顺手 dismiss，只要选中项变了就收回去。
         // 之前 UI 测试拍到"选了舞蹈、清单还在"，就是这里缺一条硬保证。
@@ -122,8 +125,7 @@ public struct RootView: View {
     }
 
     private var bottomControls: some View {
-        VStack(spacing: 12) {
-            if viewModel.isMusicEnabled {
+        VStack(spacing: 12) {            if viewModel.isMusicEnabled {
                 musicVolumeRow
             }
             HStack(spacing: 14) {
@@ -153,6 +155,14 @@ public struct RootView: View {
                 .disabled(!(viewModel.canStartEntrance || viewModel.state == .entering))
                 .accessibilityIdentifier("entranceButton")
 
+                // AI 人物交互：设备端模型（iOS 26）可用就直接用，不可用退回脚本，
+                // 但入口始终在——用户要的是"能和她说话"，不是"能看见一个开关"。
+                controlButton(systemName: "bubble.left.and.bubble.right.fill", label: "对话") {
+                    showsChat = true
+                }
+                .disabled(viewModel.state == .loading)
+                .accessibilityIdentifier("chatButton")
+
                 Button {
                     viewModel.toggleDance()
                 } label: {
@@ -166,6 +176,10 @@ public struct RootView: View {
                 .disabled(!(viewModel.state == .idle || viewModel.state == .dancing))
                 .accessibilityIdentifier("danceButton")
             }
+        }
+        // 舞蹈清单挂在这一层，和对话面板分属不同视图，两个 sheet 才能各自弹出。
+        .sheet(isPresented: $showsDancePicker) {
+            DancePickerView(viewModel: viewModel, isPresented: $showsDancePicker)
         }
     }
 
