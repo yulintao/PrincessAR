@@ -233,3 +233,13 @@ build/Build/Products/Debug-iphonesimulator/PrincessAR.app
 CI 用 `ditto -c -k --sequesterRsrc --keepParent` 打成 `PrincessAR-simulator.zip`，作为 artifact `princessar-simulator-app` 上传（当前 13.9 MB）。
 
 这**不是**签名的 .ipa：模拟器包只能在 macOS 的 Simulator 里跑（`xcrun simctl install/launch`，或直接拖进 Simulator）。装真机需要开发者签名，只能在有 Xcode 的机器上完成。
+
+### 8.0.4 换装的端到端证据（run 51071750267 全绿）
+
+| 测试 | 钉住的事实 |
+| --- | --- |
+| `CostumeThemeTests`（单测，6 组） | 36 个子集名按最长前缀认部位（`体饰`≠皮肤、`髮饰`≠头发）；三套各自颜色种类 ≥ 8；暖炉红多蓝少、冰原蓝多红少；**冰原逐槽等于原调色表**（加换装没有偷偷改默认外观）；`next` 三值回绕；没有模型时 toast 说明原因 |
+| `PreviewStageUITests.testCostumeSwitchRepaintsThePrincess`（XCUITest） | 等探针 `idle@` + `scene:in` 后点「换装」→ 必须出现 toast「换装：月光」→ 前后两张截图（`ui-15`/`ui-16`）画面确实不同 |
+
+**实测**：`ui-15-costume-ice.png`（冰蓝）→ 点击 → `ui-16-costume-moonlight.png`（紫银），
+同一机位同一姿态，胸衣/裙片/披风/发饰的颜色整体位移，`paint:1model/1simple/36slots/0pbr` 不变（仍是 36 槽）。

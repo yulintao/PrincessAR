@@ -1656,3 +1656,11 @@ HUD 加了「语音」按钮（在听时变成 `mic.fill`、标签变「在听�
   `voiceStatus` 真的是「听懂了…」时发声，动作没执行就不出声。
 - 单测 `CostumeThemeTests`：14 条子集名归属、三套各自颜色种类 ≥ 8、暖炉红多蓝少、
   冰原与调色表逐槽一致、循环回绕、无模型时 toast 说明原因。
+
+**验证（run 51071750267，提交 `4a3d158`，全绿）**：Build / Unit tests（含 `CostumeThemeTests` 全部通过）/ UI test / 截图校验全过。
+新增截图 `ui-15-costume-ice.png` 与 `ui-16-costume-moonlight.png`：同一帧位、同一姿态，
+点击「换装」后整身从冰蓝变成紫银，toast 显示「换装：月光」，按钮文字同步变成「换装·月光」——
+证明换装是**真的重涂材质**，不是只改了个标签。
+
+留档：这轮 CI 又遇到一次 runner 容量取消（`51071750267` 第一次 `completed/cancelled`、`runner_name` 空），
+`gh run rerun` 重试到第 3 次拿到机器后全绿。结论同上：遇取消就重跑。
