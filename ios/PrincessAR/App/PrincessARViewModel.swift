@@ -372,6 +372,8 @@ public final class PrincessARViewModel: ObservableObject {
         stageMark(entity.scene == nil ? "scene:orphan" : "scene:in")
         stateMachine.transition(to: .placed, reason: "preview placement")
         _ = try? princess.playIdle()
+        // 动作挂上之后再核对一次材质：播放动作会替换子实体，早查会漏。
+        stageMark(PreviewStageBuilder.materialAudit(entity))
         stateMachine.transition(to: .idle, reason: "idle started")
     }
 

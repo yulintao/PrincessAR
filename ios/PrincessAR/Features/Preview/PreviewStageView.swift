@@ -186,6 +186,26 @@ enum PreviewStageBuilder {
         apply(pearl, to: entity)
     }
 
+    /// 落位后回头核对：到底有几个网格、几个真的换成了 `SimpleMaterial`。
+    /// 截图里出现"脸是珍珠白、身上是洋红"这种分裂时，光看代码猜不出哪一层没换到。
+    @MainActor
+    static func materialAudit(_ entity: Entity) -> String {
+        var models = 0
+        var simple = 0
+        var textured = 0
+        var walker: (Entity) -> Void = { _ in }
+        walker = { node in
+            if let model = node.components[ModelComponent.self] {
+                models += 1
+                if model.materials.allSatisfy({ $0 is SimpleMaterial }) { simple += 1 }
+                if model.materials.contains(where: { $0 is PhysicallyBasedMaterial }) { textured += 1 }
+            }
+            node.children.forEach(walker)
+        }
+        walker(entity)
+        return "paint:\(models)model/\(simple)simple/\(textured)pbr"
+    }
+
     @MainActor
     private static func apply(_ material: SimpleMaterial, to entity: Entity) {
         if var model = entity.components[ModelComponent.self] {
