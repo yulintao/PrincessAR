@@ -94,7 +94,7 @@ def main():
         r, g, b = colour
         lines.append(
             f"        Slot(name: \"{entry['subset']}\", "
-            f"red: {r:.3f}, green: {g:.3f}, blue: {b:.3f}, roughness: {roughness:.2f})"
+            f"red: {r:.3f}, green: {g:.3f}, blue: {b:.3f}, roughness: {roughness:.2f}),"
         )
 
     swift = f'''import UIKit
