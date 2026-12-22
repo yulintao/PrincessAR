@@ -176,19 +176,29 @@ public struct RootView: View {
                 .disabled(viewModel.state == .loading)
                 .accessibilityIdentifier("voiceButton")
 
-                Button {
-                    viewModel.toggleDance()
-                } label: {
-                    Label(viewModel.state == .dancing ? "停止跳舞" : "跳舞",
-                          systemImage: viewModel.state == .dancing ? "stop.fill" : "figure.dance")
-                        .font(.system(size: 15, weight: .semibold))
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 12)
-                        .background(.ultraThinMaterial, in: Capsule())
+                // 换装：三套配色（冰原 / 月光 / 暖炉），只换颜色不换模型，点了立刻生效。
+                controlButton(systemName: "paintpalette.fill",
+                              label: "换装·\(viewModel.costumeTheme.displayName)") {
+                    viewModel.cycleCostume()
                 }
-                .disabled(!(viewModel.state == .idle || viewModel.state == .dancing))
-                .accessibilityIdentifier("danceButton")
+                .disabled(viewModel.state == .loading)
+                .accessibilityIdentifier("costumeButton")
             }
+
+            // 跳舞是主操作，单独占一整行：挤在小方格里容易点偏，
+            // 而且它要承载「停止跳舞」这个反向状态，需要更宽的命中区域。
+            Button {
+                viewModel.toggleDance()
+            } label: {
+                Label(viewModel.state == .dancing ? "停止跳舞" : "跳舞",
+                      systemImage: viewModel.state == .dancing ? "stop.fill" : "figure.dance")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 13)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            .disabled(!(viewModel.state == .idle || viewModel.state == .dancing))
+            .accessibilityIdentifier("danceButton")
 
             // 语音链路的状态：听到了什么、听懂了什么、为什么没听懂。
             // 不给这行字的话，"语音没反应"就只剩猜。

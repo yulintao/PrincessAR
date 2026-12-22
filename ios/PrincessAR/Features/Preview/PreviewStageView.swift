@@ -182,8 +182,8 @@ enum PreviewStageBuilder {
     /// 一色铺满就成了一团白，服装层次全没了。所以按下标套 `PreviewPalette`：
     /// 深蓝打底、冰蓝外裙、金饰、银发、冰晶冠。
     @MainActor
-    static func costumeLook(_ entity: Entity) {
-        applyCostume(to: entity)
+    static func costumeLook(_ entity: Entity, theme: CostumeTheme = .iceRealm) {
+        applyCostume(to: entity, theme: theme)
     }
 
     /// 兜底：调色表对不上时至少保证"人不是洋红一团"。
@@ -196,22 +196,24 @@ enum PreviewStageBuilder {
     }
 
     @MainActor
-    private static func applyCostume(to entity: Entity) {
+    private static func applyCostume(to entity: Entity, theme: CostumeTheme) {
         if var model = entity.components[ModelComponent.self] {
             let slots = materialSlotCount(model.mesh)
             if slots > 0 {
                 // 不管资产自带几颗材质，一律按调色表重铺：资产本身几乎单色，
                 // 直接用就是"一团白"，看不出裙/披风/饰件的层次。
+                // 子集名按最长前缀认部位，换装时只换颜色、不换网格，所以是瞬时的。
                 model.materials = (0..<slots).map { index in
                     let slot = PreviewPalette.slots[index % PreviewPalette.slots.count]
-                    var material = SimpleMaterial(color: slot.color, isMetallic: false)
+                    var material = SimpleMaterial(color: theme.slotColor(name: slot.name, index: index),
+                                                  isMetallic: false)
                     material.roughness = .float(Float(slot.roughness))
                     return material
                 }
                 entity.components.set(model)
             }
         }
-        for child in entity.children { applyCostume(to: child) }
+        for child in entity.children { applyCostume(to: child, theme: theme) }
     }
 
     /// 落位后回头核对：到底有几个网格、几个真的换成了 `SimpleMaterial`。

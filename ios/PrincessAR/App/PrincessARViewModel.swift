@@ -60,6 +60,22 @@ public final class PrincessARViewModel: ObservableObject {
     /// 可替换：真机用系统语音识别，测试里塞假实现。
     lazy var voiceListener: VoiceCommandListening = SpeechVoiceCommandListener()
 
+    // MARK: - 换装（§4.9）
+
+    /// 当前配色。三套都不换模型，只换材质颜色，所以"换装"是瞬时的。
+    @Published public private(set) var costumeTheme: CostumeTheme = .iceRealm
+
+    /// 轮流切换冰原 / 月光 / 暖炉。还没放下公主时说清楚为什么没反应。
+    public func cycleCostume() {
+        costumeTheme = costumeTheme.next
+        guard let entity = princess.entity else {
+            toast = "还没把公主放到舞台上，先点一下地面/等她出现"
+            return
+        }
+        PreviewStageBuilder.costumeLook(entity, theme: costumeTheme)
+        toast = "换装：\(costumeTheme.displayName)"
+    }
+
     /// 对话后端：能用 iOS 26 的设备端模型就用，否则退回确定性脚本。
     public lazy var persona: PersonaResponding = PersonaRouter.makeDefault()
 
@@ -379,7 +395,7 @@ public final class PrincessARViewModel: ObservableObject {
         try placementManager.placePrincess(entity, at: PreviewStageLayout.princessPosition, in: arView)
         // 低模没有贴图，材质引用是断的——RealityKit 会整块不画。按子集套配色表：
         // 深蓝打底 / 冰蓝外裙 / 金饰 / 银发 / 冰晶冠，而不是整身一团白。
-        PreviewStageBuilder.costumeLook(entity)
+        PreviewStageBuilder.costumeLook(entity, theme: costumeTheme)
         // 直接把“她到底在不在场景里”记进探针：`scene == nil` 说明被挂到了已移除的锚点上，
         // 那种情况下截图永远等不到人，光看状态机是看不出来的。
         stageMark(entity.scene == nil ? "scene:orphan" : "scene:in")
@@ -546,6 +562,29 @@ public final class PrincessARViewModel: ObservableObject {
         case .unrecognised:
             voiceStatus = raw.isEmpty ? "没听到声音" : "听见了「\(raw)」，但不像指令"
         }
+        acknowledge(intent)
+    }
+
+    /// 语音下完指令后她说一句短话。只用嘴确认，不改变动作本身；
+    /// 真实动作已经在上面那套方法里执行过了，这里纯粹是"她听见你了"的反馈。
+    /// 聊天和没听懂不在这里啰嗦：聊天由 `sendChat` 自己出声，没听懂由状态条解释。
+    private func acknowledge(_ intent: VoiceIntent) {
+        let line: String?
+        switch intent {
+        case .dance: line = "好，我转一圈。"
+        case .stopDance: line = "好，我停下。"
+        case .entrance: line = "马车这就来。"
+        case .reset: line = "重新开始吧。"
+        case .photo: line = "笑一个，拍好了。"
+        case .toggleMusic: line = isMusicEnabled ? "音乐起。" : "音乐先关掉。"
+        case .stepBack: line = "我退后一点。"
+        case .stepForward: line = "我再靠近些。"
+        case .chat, .unrecognised: line = nil
+        }
+        guard let line else { return }
+        // 动作本身可能因为状态不对没执行（上面已写原因），只在真的执行了才出声。
+        guard voiceStatus.hasPrefix("听懂了") else { return }
+        speak(line)
     }
 
     /// 让公主在朝向方向前后挪一点。语音"退后/往前"用，不破坏缩放与旋转。

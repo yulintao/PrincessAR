@@ -1642,3 +1642,17 @@ HUD 加了「语音」按钮（在听时变成 `mic.fill`、标签变「在听�
 **关于 CI 抢不到机器的记录**：2026-12 起 GitHub 托管 macOS arm64 runner 长期容量不足，
 排队 15 分钟没分到机器会被系统按 `The job was not acquired by Runner` 取消（`steps` 为空、`runner_name` 为空）。
 本轮连续三次空跑失败后，第四次 rerun 拿到机器。遇同样现象先 `gh run rerun <id>` 循环重试，不要怀疑代码。
+
+### 13. 三套换装配色 + 语音确认（§4.9）
+
+- `Features/Preview/CostumeTheme.swift`：把 36 个材质子集按**最长前缀**认成部位
+  （`体饰` 是胸衣不是皮肤、`髮饰` 是发饰不是头发），再按三套风格给色：
+  冰原（默认，原样吃 `PreviewPalette`，保证外观不变）、月光（紫银）、暖炉（红金）。
+- `PreviewStageBuilder.costumeLook(_:theme:)`：换装只改 `model.materials` 的颜色，
+  不换网格不重载模型，所以是瞬时的；默认参数仍是冰原。
+- HUD 下排新增「换装·冰原」按钮，点一次切一套并 toast 报出当前风格；没放下公主时
+  明确提示"还没把公主放到舞台上"。跳舞按钮改成单独一整行（主操作，别挤在小方格）。
+- 语音执行完动作后她会开口确认一句（"好，我转一圈。"），`acknowledge(_:)` 只在
+  `voiceStatus` 真的是「听懂了…」时发声，动作没执行就不出声。
+- 单测 `CostumeThemeTests`：14 条子集名归属、三套各自颜色种类 ≥ 8、暖炉红多蓝少、
+  冰原与调色表逐槽一致、循环回绕、无模型时 toast 说明原因。
