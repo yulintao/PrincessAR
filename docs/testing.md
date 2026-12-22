@@ -243,3 +243,8 @@ CI 用 `ditto -c -k --sequesterRsrc --keepParent` 打成 `PrincessAR-simulator.z
 
 **实测**：`ui-15-costume-ice.png`（冰蓝）→ 点击 → `ui-16-costume-moonlight.png`（紫银），
 同一机位同一姿态，胸衣/裙片/披风/发饰的颜色整体位移，`paint:1model/1simple/36slots/0pbr` 不变（仍是 36 槽）。
+
+**三套齐全（run 51084719682，提交 `f161a92`，全绿）**：同一次 UI 测试里连点两次换装，
+`ui-15`（冰原）→ `ui-16`（月光）→ `ui-17`（暖炉：红金胸衣与裙片、金色冰冠、淡金发）。
+同时把语音打通：说「换件衣服」/「换套衣服」走的就是 `cycleCostume()`，与按钮同一条路径，
+单测断言连说两句能把冰原推到暖炉。
