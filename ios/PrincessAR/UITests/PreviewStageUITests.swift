@@ -37,7 +37,9 @@ final class PreviewStageUITests: XCTestCase {
         let started = Date()
         var reached = false
         while Date().timeIntervalSince(started) < 150 {
-            if app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "待机")).firstMatch.exists {
+            // 不能用 statusBanner 的 label 判：SwiftUI 给它挂的 identifier 取到的
+            // 元素 label 是 "Rectangular Selection" 这种无关文案。直接扫所有静态文本。
+            if app.staticTexts.allElementsBoundByIndex.contains(where: { $0.label.contains("待机") }) {
                 reached = true
                 break
             }

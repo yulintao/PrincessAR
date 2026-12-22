@@ -172,4 +172,25 @@ enum PreviewStageBuilder {
         root.addChild(fillLight)
         arView.scene.addAnchor(root)
     }
+
+    /// 低模是一个"只有网格、没有贴图"的 usdc（`make_preview_lod.py` 把贴图压掉了，
+    /// 一并把材质引用也断掉了）。RealityKit 遇到解析不了的贴图会整块不出像素——
+    /// 舞台上看不见人，就是这个原因。所以预览舞台统一换成一色的珍珠白材质：
+    /// 不追求纹理，先保证"人真的在台上"。
+    @MainActor
+    static func solidify(_ entity: Entity) {
+        var pearl = SimpleMaterial(color: UIColor(red: 0.93, green: 0.90, blue: 0.97, alpha: 1),
+                                   isMetallic: false)
+        pearl.roughness = .float(0.55)
+        apply(pearl, to: entity)
+    }
+
+    @MainActor
+    private static func apply(_ material: SimpleMaterial, to entity: Entity) {
+        if var model = entity.components[ModelComponent.self] {
+            model.materials = [material]
+            entity.components.set(model)
+        }
+        for child in entity.children { apply(material, to: child) }
+    }
 }

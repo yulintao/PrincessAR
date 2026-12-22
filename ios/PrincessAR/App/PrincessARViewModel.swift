@@ -305,6 +305,9 @@ public final class PrincessARViewModel: ObservableObject {
             do {
                 try placePrincessOnStage(entity)
                 isPrincessLoaded = true
+                // 状态机的回调是异步派发的，预览模式下再显式写一次文案，
+                // 免得截图里"人已经站好了，横幅还写着正在立台"。
+                statusMessage = Self.previewMessage(for: stateMachine.state)
                 stageMark("idle")
             } catch {
                 stageMark("place:fail")
@@ -346,6 +349,8 @@ public final class PrincessARViewModel: ObservableObject {
         guard let arView else { throw ARPlacementManager.PlacementError.entityMissing }
         entity.isEnabled = true
         try placementManager.placePrincess(entity, at: PreviewStageLayout.princessPosition, in: arView)
+        // 低模没有贴图，材质引用是断的——RealityKit 会整块不画。统一换成珍珠白实心材质。
+        PreviewStageBuilder.solidify(entity)
         stateMachine.transition(to: .placed, reason: "preview placement")
         _ = try? princess.playIdle()
         stateMachine.transition(to: .idle, reason: "idle started")
