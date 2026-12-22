@@ -193,6 +193,18 @@ CI 侧：`xcodebuild test -only-testing:PrincessAR-UITests -resultBundlePath ui.
 所以"AI 人物交互"在模拟器上的证据是"链路通 + 降级说实话"，**不是**"设备端大模型真的在生成"。
 真机（iOS 26 + 已下载模型）这一栏仍是 0 证据。
 
+### 8.0.3 语音控制（run 51009607860 全绿）
+
+| 测试 | 钉住的事实 |
+| --- | --- |
+| `VoiceIntentParserTests`（单测，10 条） | "跳支舞"/"别跳了"/"马车"/"重来"/"合影"/"音乐"/"后退"/"前进"/"你是谁？"→ chat/"今天天气不错"→ unrecognised；**"别跳了"必须优先于"跳"** |
+| 同上（单测，3 条 VM 侧） | `handleVoiceTranscript` 走的是与按钮同一套动作；未知短语给出"听见了但不像指令"；`FailingListener` 抛错时 `isListening == false` 且 `voiceStatus` 非空 |
+| `PreviewStageUITests.testVoiceButtonExplainsItselfOnASimulator`（XCUITest） | HUD 上存在「语音」按钮；点下去后 25 s 内**必须**出现 `voiceStatus` 或 `voiceTranscript`（在听 → 听到：…；开不起来 → 一句原因），不许静默 |
+
+**诚实边界**：模拟器 `AVAudioEngine` 的输入节点采样率为 0，语音链路在 CI 里走的是"抛 `noAudioInput` 并提示"的分支。
+所以 CI 只能证明**解析层正确 + 按钮不会装死**；`SFSpeechRecognizer` 真的听到中文并让她起舞，只有真机（麦克风 + 语音权限）能验。
+真机这一栏仍是 0 证据，第 5 节人工清单需要加一条"语音说『跳支舞』→ 她真的开始跳"。
+
 
 
 让 idle/walk 这类“独立动作文件”（模型与动画分离，PROJECT_SPEC §4.2）在 RealityKit 里真的可播，踩了四遍坑。结论按顺序记，避免重试：
