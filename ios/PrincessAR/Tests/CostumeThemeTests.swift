@@ -55,13 +55,39 @@ final class CostumeThemeTests: XCTestCase {
         XCTAssertGreaterThan(ib, ir, "冰原的内裙应该是冷色")
     }
 
-    func testIceThemeIsPixelIdenticalToTheOriginalPalette() {
-        // 默认外观不能因为"加换装"而变：冰原必须原样返回调色表的值。
+    func testIceThemeMatchesTheOriginalPaletteExceptTheEyes() {
+        // 默认外观不能因为"加换装"而变：冰原除眼白/瞳仁（为了看清眼睛而提高对比）外，
+        // 必须原样返回调色表的值。
         for (index, slot) in PreviewPalette.slots.enumerated() {
+            let part = CostumeTheme.part(forSlotNamed: slot.name)
+            if part == .eyeWhite || part == .iris { continue }
             XCTAssertEqual(CostumeTheme.iceRealm.slotColor(name: slot.name, index: index),
                            slot.color,
                            "冰原第 \(index) 个子集（\(slot.name)）的颜色被改动了")
         }
+    }
+
+    func testEyesAreHigherContrastThanThePalette() {
+        // 调色表的眼白偏灰蓝、瞳仁偏浅，眼睛在截图里会消失。这两格必须更白/更深。
+        let white = CostumeTheme.iceRealm.slotColor(name: "白目_flat", index: 4)
+        var wr: CGFloat = 0, wg: CGFloat = 0, wb: CGFloat = 0, wa: CGFloat = 0
+        white.getRed(&wr, green: &wg, blue: &wb, alpha: &wa)
+        XCTAssertGreaterThan(wr, 0.9, "眼白不够白，和肤色糊在一起")
+
+        let iris = CostumeTheme.iceRealm.slotColor(name: "目_flat", index: 5)
+        var ir: CGFloat = 0, ig: CGFloat = 0, ib: CGFloat = 0, ia: CGFloat = 0
+        iris.getRed(&ir, green: &ig, blue: &ib, alpha: &ia)
+        XCTAssertLessThan(ir, 0.2, "瞳仁不够深，远看就是一双空眼")
+    }
+
+    func testEachThemeHasItsOwnStageMood() {
+        var backgrounds = Set<String>()
+        for theme in CostumeTheme.allCases {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            theme.stagePalette.background.getRed(&r, green: &g, blue: &b, alpha: &a)
+            backgrounds.insert(String(format: "%.2f-%.2f-%.2f", r, g, b))
+        }
+        XCTAssertEqual(backgrounds.count, 3, "三套的舞台背景必须各不相同，否则换装像加了层滤镜")
     }
 
     func testCyclingWrapsAfterThree() {

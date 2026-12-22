@@ -23,9 +23,11 @@ public struct PreviewStageLayout {
     /// 公主落位点：正对相机、位于原点平面（脚底 y = 0）。
     public static let princessPosition = SIMD3<Float>(0, 0, -2.0)
     /// 相机高度：略高于公主胸口，俯角看向身体中部。
-    public static let cameraPosition = SIMD3<Float>(0, 0.95, 0.55)
+    /// z 从 0.55 收到 0.15：原来她在画面里只占一半高度，头顶一大片空背景，
+    /// 像"站在远处的小人"；拉近之后头和脚都在画面里，脸也看得清。
+    public static let cameraPosition = SIMD3<Float>(0, 1.02, 0.15)
     /// 相机注视点：公主身体中部（身高 1.6 m 的一半略上）。
-    public static let cameraLookAt = SIMD3<Float>(0, 0.85, -2.0)
+    public static let cameraLookAt = SIMD3<Float>(0, 0.86, -2.0)
     /// 地台尺寸（米）：足够大，避免边缘露馅。
     public static let floorSize: Float = 8.0
     /// 地台中心：和公主同一 z，保证脚底正好踩在台面上。
@@ -55,6 +57,7 @@ public struct PreviewStageView: UIViewRepresentable {
         arView.environment.background = .color(UIColor(red: 0.055, green: 0.065, blue: 0.115, alpha: 1))
 
         PreviewStageBuilder.build(in: arView)
+        PreviewStageBuilder.stageLook(arView, theme: viewModel.costumeTheme)
         context.coordinator.attach(to: arView, viewModel: viewModel)
 
         Task { @MainActor in
@@ -168,10 +171,64 @@ enum PreviewStageBuilder {
                        relativeTo: nil)
 
         root.addChild(floor)
+
+        // 接地阴影：两层半透明圆盘。之前的画面里她像"贴纸悬空"，
+        // 根因就是脚下没有任何暗部，模型不投影、地台也没有接触暗。
+        // 圆盘不参与光照、只压暗地面，成本几乎为零，但"站住了"的观感立刻成立。
+        let shadowOuter = ModelEntity(
+            mesh: .generatePlane(width: 0.95, depth: 0.95),
+            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.30), isMetallic: false)]
+        )
+        shadowOuter.name = "Preview.shadow.outer"
+        shadowOuter.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.006,
+                                            PreviewStageLayout.princessPosition.z)
+        let shadowInner = ModelEntity(
+            mesh: .generatePlane(width: 0.5, depth: 0.5),
+            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.28), isMetallic: false)]
+        )
+        shadowInner.name = "Preview.shadow.inner"
+        shadowInner.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.008,
+                                            PreviewStageLayout.princessPosition.z)
+
+        // 轮廓光：从背后偏侧打过来，勾出发梢/披风的边。
+        // 只靠正面两盏灯时，银发和浅色裙片会糊成一片，看不出材质层次。
+        let rimLight = Entity()
+        rimLight.name = "Preview.rimLight"
+        rimLight.components.set(DirectionalLightComponent(
+            color: UIColor(red: 0.62, green: 0.78, blue: 1.00, alpha: 1),
+            intensity: 1400
+        ))
+        rimLight.look(at: PreviewStageLayout.princessPosition,
+                      from: SIMD3<Float>(1.8, 2.2, -0.6),
+                      relativeTo: nil)
+
+        root.addChild(shadowOuter)
+        root.addChild(shadowInner)
+        root.addChild(rimLight)
         root.addChild(camera)
         root.addChild(keyLight)
         root.addChild(fillLight)
         arView.scene.addAnchor(root)
+    }
+
+    /// 舞台整体随配色换调子：背景、地台、轮廓光都跟着主题走。
+    /// 只换衣服不换场景时，三套配色在同一个深蓝背景里会显得"只是换了个滤镜"；
+    /// 让环境一起变，换装才像真的换了个场景。
+    @MainActor
+    static func stageLook(_ arView: ARView, theme: CostumeTheme) {
+        // 只在预览舞台里改：真机 AR 的背景是相机流，不能被涂成纯色。
+        guard case .nonAR = arView.cameraMode else { return }
+        let look = theme.stagePalette
+        arView.environment.background = .color(look.background)
+
+        if let floor = arView.scene.findEntity(named: "Preview.floor") as? ModelEntity {
+            var material = SimpleMaterial(color: look.floor, isMetallic: false)
+            material.roughness = .float(0.88)
+            floor.model?.materials = [material]
+        }
+        if let rim = arView.scene.findEntity(named: "Preview.rimLight") {
+            rim.components.set(DirectionalLightComponent(color: look.rim, intensity: 1400))
+        }
     }
 
     /// 低模是一个"只有网格、没有贴图"的 usdc（`make_preview_lod.py` 把贴图压掉了，

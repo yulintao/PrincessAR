@@ -54,6 +54,24 @@ public enum CostumeTheme: Int, CaseIterable {
         case bodice, skirt, skirtTrim, underSkirt, fur, cloak, gold
     }
 
+    /// 场景调子：背景、地台、轮廓光。和配色一起切换，换装才像换了个舞台。
+    var stagePalette: (background: UIColor, floor: UIColor, rim: UIColor) {
+        switch self {
+        case .iceRealm:
+            return (UIColor(red: 0.055, green: 0.065, blue: 0.115, alpha: 1),
+                    UIColor(white: 0.13, alpha: 1),
+                    UIColor(red: 0.62, green: 0.78, blue: 1.00, alpha: 1))
+        case .moonlight:
+            return (UIColor(red: 0.09, green: 0.06, blue: 0.16, alpha: 1),
+                    UIColor(red: 0.15, green: 0.12, blue: 0.20, alpha: 1),
+                    UIColor(red: 0.78, green: 0.66, blue: 1.00, alpha: 1))
+        case .ember:
+            return (UIColor(red: 0.14, green: 0.055, blue: 0.04, alpha: 1),
+                    UIColor(red: 0.20, green: 0.11, blue: 0.08, alpha: 1),
+                    UIColor(red: 1.00, green: 0.72, blue: 0.42, alpha: 1))
+        }
+    }
+
     /// 某一套风格下的颜色。没列到的部位回落到 `PreviewPalette` 的原始颜色。
     func color(for part: Part) -> (red: Double, green: Double, blue: Double) {
         switch self {
@@ -65,8 +83,8 @@ public enum CostumeTheme: Int, CaseIterable {
             case .brow: return (0.14, 0.16, 0.28)
             case .mouth: return (0.84, 0.44, 0.50)
             case .teeth: return (0.99, 0.99, 0.99)
-            case .eyeWhite: return (0.62, 0.70, 0.84)
-            case .iris: return (0.16, 0.32, 0.62)
+            case .eyeWhite: return (0.97, 0.98, 1.00)
+            case .iris: return (0.10, 0.20, 0.45)
             case .hair: return (0.90, 0.93, 1.00)
             case .hairOrnament, .gold: return (0.95, 0.80, 0.42)
             case .headOrnament: return (0.60, 0.84, 1.00)
@@ -120,10 +138,13 @@ public enum CostumeTheme: Int, CaseIterable {
     }
 
     /// 按子集名直接给出该套风格下的颜色；名字认不出来时回落到原调色表对应下标的颜色。
-    /// 冰原这一套原样返回调色表的值，保证"默认外观"和之前逐像素一致。
+    /// 冰原这一套原样返回调色表的值，保证"默认外观"和之前逐像素一致——
+    /// 唯一例外是眼白与瞳仁：调色表里眼白偏灰蓝、瞳仁偏浅，眼睛和肤色糊在一起，
+    /// 截图上看像"没有眼睛"，所以这两格统一走 `color(for:)` 的高对比版本。
     func slotColor(name: String, index: Int) -> UIColor {
         let base = PreviewPalette.slots[index % PreviewPalette.slots.count].color
-        guard self != .iceRealm, let part = CostumeTheme.part(forSlotNamed: name) else { return base }
+        guard let part = CostumeTheme.part(forSlotNamed: name) else { return base }
+        if self == .iceRealm, part != .eyeWhite, part != .iris { return base }
         let c = color(for: part)
         return UIColor(red: c.red, green: c.green, blue: c.blue, alpha: 1)
     }

@@ -73,6 +73,7 @@ public final class PrincessARViewModel: ObservableObject {
             return
         }
         PreviewStageBuilder.costumeLook(entity, theme: costumeTheme)
+        if let arView { PreviewStageBuilder.stageLook(arView, theme: costumeTheme) }
         toast = "换装：\(costumeTheme.displayName)"
     }
 
@@ -396,6 +397,8 @@ public final class PrincessARViewModel: ObservableObject {
         // 低模没有贴图，材质引用是断的——RealityKit 会整块不画。按子集套配色表：
         // 深蓝打底 / 冰蓝外裙 / 金饰 / 银发 / 冰晶冠，而不是整身一团白。
         PreviewStageBuilder.costumeLook(entity, theme: costumeTheme)
+        // 舞台调子（背景/地台/轮廓光）跟着配色走；真机 AR 里这一步会自己跳过。
+        PreviewStageBuilder.stageLook(arView, theme: costumeTheme)
         // 直接把“她到底在不在场景里”记进探针：`scene == nil` 说明被挂到了已移除的锚点上，
         // 那种情况下截图永远等不到人，光看状态机是看不出来的。
         stageMark(entity.scene == nil ? "scene:orphan" : "scene:in")
