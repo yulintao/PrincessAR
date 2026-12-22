@@ -106,6 +106,48 @@ public final class ScriptedPersonaService: PersonaResponding {
     }
 }
 
+/// 带降级的外壳：设备端模型“看起来可用”不等于“真的能生成”。
+///
+/// 实测（iOS 26 模拟器）：`SystemLanguageModel.availability` 返回 `.available`，
+/// 但真正 `respond` 时报 `ModelManagerError 1026`（模型资产没下载下来）。
+/// 所以必须在**调用失败**时也降级，不能只信 availability，更不能把原始错误糊到用户脸上。
+public final class ResilientPersonaService: PersonaResponding {
+
+    public private(set) var backendLabel: String
+    public private(set) var usesOnDeviceModel: Bool
+
+    private let primary: PersonaResponding?
+    private let fallback: PersonaResponding
+    private var primaryFailures = 0
+    /// 连续失败这么多次就不再试了，免得每轮都白等一次超时。
+    private let maxPrimaryFailures = 2
+
+    public init(primary: PersonaResponding?, fallback: PersonaResponding) {
+        self.primary = primary
+        self.fallback = fallback
+        self.backendLabel = primary?.backendLabel ?? fallback.backendLabel
+        self.usesOnDeviceModel = primary?.usesOnDeviceModel ?? false
+    }
+
+    public func reply(to prompt: String, history: [ChatMessage]) async throws -> String {
+        if let primary, primaryFailures < maxPrimaryFailures {
+            do {
+                let answer = try await primary.reply(to: prompt, history: history)
+                backendLabel = primary.backendLabel
+                usesOnDeviceModel = true
+                return answer
+            } catch {
+                primaryFailures += 1
+                backendLabel = "设备端模型本次不可用，已转脚本"
+                usesOnDeviceModel = false
+            }
+        }
+        let answer = try await fallback.reply(to: prompt, history: history)
+        if primaryFailures > 0 { backendLabel = "脚本（设备端模型不可用）" }
+        return answer
+    }
+}
+
 /// 选后端：能用设备端模型就真用它，不能就退回脚本，并且把“为什么不能用”留在标签里。
 public enum PersonaRouter {
 
@@ -115,12 +157,13 @@ public enum PersonaRouter {
 
     @MainActor
     public static func makeDefault() -> PersonaResponding {
+        let scripted = ScriptedPersonaService()
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
             switch FoundationModelsPersona.availability() {
             case .available:
-                lastResolutionNote = "设备端模型可用（Foundation Models）"
-                return FoundationModelsPersona()
+                lastResolutionNote = "设备端模型可用（Foundation Models），失败时自动转脚本"
+                return ResilientPersonaService(primary: FoundationModelsPersona(), fallback: scripted)
             case let .unavailable(reason):
                 lastResolutionNote = "设备端模型不可用：\(reason)"
             }
@@ -130,6 +173,6 @@ public enum PersonaRouter {
         #else
         lastResolutionNote = "这个 SDK 没有 FoundationModels"
         #endif
-        return ScriptedPersonaService()
+        return scripted
     }
 }

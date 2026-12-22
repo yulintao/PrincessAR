@@ -1525,3 +1525,29 @@ RealityKit 遇到解析不了的贴图不会报错，而是**整块不出像素*
   对话面板的端到端回复也等这一轮 CI。
 - 模拟器上 Apple Intelligence 不可用，所以 CI 走的是脚本后端；**设备端模型只有真机（iOS 26 +
   已开启 Apple Intelligence）才能验证**，这一条依旧零验收。
+
+### 5. 公主真的出现了（run `50973782222`）
+
+探针变成 `lod:begin@3ms → lod:ok@1013ms → clips:ok@1211ms → scene:in@1213ms → idle@1213ms`，
+`ui-09-preview-stage.png` 里第一位真人终于站在地台上：王冠、长发、裙摆、手臂都在，
+HUD 也从一排挤不下改成两排。
+
+**第二处根因**（比材质更致命）：`PreviewStageBuilder.build` 里有一句
+`arView.scene.anchors.removeAll()`，把 `attachScene` 刚建的 `PrincessAR.root` 一起删了，
+而 `ARSceneManager` 仍持有这个锚点——公主被 `attach` 进一个已经不在场景里的锚点，
+地台照常渲染、人永远不出现。删掉那句，并在落位后把 `scene:in / scene:orphan` 记进探针。
+
+**已知视觉缺陷（未修）**：低模现在渲染成洋红+深色锯齿纹，说明网格自带顶点色/UV 着色，
+材质覆盖只改了 `materials`、压不住顶点色。要么在 Blender 侧去掉顶点色重烘，要么改用带
+贴图的低模。文档照实标为已知缺陷，不当成完成。
+
+### 6. AI 对话第一轮实测：availability 撒谎
+
+`ui-12-ai-chat-asking.png` 拍到真实故障：模拟器上 `SystemLanguageModel.availability`
+返回 `.available`，但 `respond` 抛 `ModelManagerError 1026`（模型资产没下载），
+界面把原始 NSError 全糊在气泡里。
+
+修法：新增 `ResilientPersonaService`——**不只信 availability，调用失败也降级**：
+连续失败两次后不再尝试设备端模型，改用脚本回答，`backendLabel` 如实写成
+"设备端模型本次不可用，已转脚本"；错误气泡改成一句人话，原始错误只留在 backend 小字。
+新增两条单测钉住降级与"不重复白等"。

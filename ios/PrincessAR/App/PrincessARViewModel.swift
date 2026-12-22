@@ -420,9 +420,10 @@ public final class PrincessARViewModel: ObservableObject {
             // 说话时别僵成雕像：待机动作在跑，她才像个活人。
             if stateMachine.state == .idle { _ = try? princess.playIdle() }
         } catch {
+            // 不要把原始错误糊到用户脸上：她只是"这次没开口"。
             chat.append(ChatMessage(speaker: .princess,
-                                    text: "……（她没能开口：\(error)）",
-                                    backend: "错误"))
+                                    text: "……（她这次没能开口，稍后再试试）",
+                                    backend: "错误：\(error.localizedDescription)"))
         }
 
         isResponding = false

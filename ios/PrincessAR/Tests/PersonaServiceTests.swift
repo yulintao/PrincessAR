@@ -65,4 +65,38 @@ final class PersonaServiceTests: XCTestCase {
         let b = try await ScriptedPersonaService().reply(to: "讲个故事", history: [])
         XCTAssertEqual(a, b, "脚本后端必须确定性，否则 UI 测试等不到稳定文案")
     }
+
+    // MARK: - 降级
+
+    /// 设备端模型“availability 说可用、真调用就报错”——实测就是这么挂的
+    /// （ModelManagerError 1026）。外壳必须把这句话换成脚本的回答。
+    func testResilientServiceFallsBackWhenPrimaryThrows() async throws {
+        let primary = BrokenPersona()
+        let service = ResilientPersonaService(primary: primary, fallback: ScriptedPersonaService())
+        let reply = try await service.reply(to: "你是谁", history: [])
+        XCTAssertTrue(reply.contains("安娜丝塔夏"), "降级后应该是脚本的自我介绍：\(reply)")
+        XCTAssertFalse(service.usesOnDeviceModel, "降级后不该再声称在用设备端模型")
+        XCTAssertEqual(primary.calls, 1)
+    }
+
+    func testResilientServiceStopsRetryingAfterRepeatedFailures() async throws {
+        let primary = BrokenPersona()
+        let service = ResilientPersonaService(primary: primary, fallback: ScriptedPersonaService())
+        _ = try await service.reply(to: "你好", history: [])
+        _ = try await service.reply(to: "你好", history: [])
+        _ = try await service.reply(to: "你好", history: [])
+        XCTAssertEqual(primary.calls, 2, "连续失败两次后不该继续白等设备端模型")
+    }
+}
+
+/// 永远抛错的“设备端模型”，只用于验证降级路径。
+private final class BrokenPersona: PersonaResponding {
+    let backendLabel = "设备端模型（测试用）"
+    let usesOnDeviceModel = true
+    private(set) var calls = 0
+
+    func reply(to prompt: String, history: [ChatMessage]) async throws -> String {
+        calls += 1
+        throw PersonaError.modelUnavailable("ModelManagerError 1026")
+    }
 }
