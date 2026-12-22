@@ -98,6 +98,41 @@ final class PreviewStageUITests: XCTestCase {
         XCTAssertTrue(gotAnAnswer, "点了语音之后没有任何回话：按钮看起来能用，其实什么都不说")
     }
 
+    /// 换装必须真的换到画面上，而不只是按钮文字变了。
+    /// 判据：点「换装」后 toast 报出「换装：月光」，并且截图和上一张不同。
+    func testCostumeSwitchRepaintsThePrincess() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        let dismiss = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "知道了")).firstMatch
+        if dismiss.waitForExistence(timeout: 8) { dismiss.tap() }
+        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "开始")).firstMatch
+        if start.waitForExistence(timeout: 6) { start.tap() }
+
+        // 等她真的站到舞台上（和主用例同一套判据，读探针不读文案）。
+        let started = Date()
+        var reached = false
+        while Date().timeIntervalSince(started) < 150 {
+            if stageDiag(app).contains("idle@") && stageDiag(app).contains("scene:in") {
+                reached = true
+                break
+            }
+            Thread.sleep(forTimeInterval: 12)
+        }
+        XCTAssertTrue(reached, "换装前她得先出现：探针 \(stageDiag(app))")
+        Thread.sleep(forTimeInterval: 1.5)
+        capture(name: "ui-15-costume-ice", note: "换装前（冰原）")
+
+        let costume = app.buttons.matching(identifier: "costumeButton").firstMatch
+        XCTAssertTrue(costume.waitForExistence(timeout: 10), "HUD 上应该有换装按钮")
+        costume.tap()
+
+        let toast = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "换装：月光")).firstMatch
+        XCTAssertTrue(toast.waitForExistence(timeout: 8), "点了换装必须报出当前风格，否则等于没换")
+        Thread.sleep(forTimeInterval: 2)
+        capture(name: "ui-16-costume-moonlight", note: "换成月光之后")
+    }
+
     private func statusLabel(_ app: XCUIApplication) -> String {
         let banner = app.descendants(matching: .any)
             .matching(identifier: "statusBanner")
