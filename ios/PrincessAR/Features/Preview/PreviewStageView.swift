@@ -176,14 +176,42 @@ enum PreviewStageBuilder {
 
     /// 低模是一个"只有网格、没有贴图"的 usdc（`make_preview_lod.py` 把贴图压掉了，
     /// 一并把材质引用也断掉了）。RealityKit 遇到解析不了的贴图会整块不出像素——
-    /// 舞台上看不见人，就是这个原因。所以预览舞台统一换成一色的珍珠白材质：
-    /// 不追求纹理，先保证"人真的在台上"。
+    /// 舞台上看不见人，就是这个原因。
+    ///
+    /// 但整身涂同一个珍珠白也不行：这个网格带 36 个材质子集（脸/发/裙/披风…），
+    /// 一色铺满就成了一团白，服装层次全没了。所以按下标套 `PreviewPalette`：
+    /// 深蓝打底、冰蓝外裙、金饰、银发、冰晶冠。
+    @MainActor
+    static func costumeLook(_ entity: Entity) {
+        applyCostume(to: entity)
+    }
+
+    /// 兜底：调色表对不上时至少保证"人不是洋红一团"。
     @MainActor
     static func solidify(_ entity: Entity) {
         var pearl = SimpleMaterial(color: UIColor(red: 0.93, green: 0.90, blue: 0.97, alpha: 1),
                                    isMetallic: false)
         pearl.roughness = .float(0.55)
         apply(pearl, to: entity)
+    }
+
+    @MainActor
+    private static func applyCostume(to entity: Entity) {
+        if var model = entity.components[ModelComponent.self] {
+            let slots = materialSlotCount(model.mesh)
+            if slots > 0 {
+                // 不管资产自带几颗材质，一律按调色表重铺：资产本身几乎单色，
+                // 直接用就是"一团白"，看不出裙/披风/饰件的层次。
+                model.materials = (0..<slots).map { index in
+                    let slot = PreviewPalette.slots[index % PreviewPalette.slots.count]
+                    var material = SimpleMaterial(color: slot.color, isMetallic: false)
+                    material.roughness = .float(Float(slot.roughness))
+                    return material
+                }
+                entity.components.set(model)
+            }
+        }
+        for child in entity.children { applyCostume(to: child) }
     }
 
     /// 落位后回头核对：到底有几个网格、几个真的换成了 `SimpleMaterial`。
