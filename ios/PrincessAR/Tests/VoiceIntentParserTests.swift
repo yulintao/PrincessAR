@@ -70,7 +70,8 @@ final class VoiceIntentParserTests: XCTestCase {
     }
 }
 
-@MainActor`nprivate final class FailingListener: VoiceCommandListening {
+@MainActor
+private final class FailingListener: VoiceCommandListening {
     var isListening = false
     func start(onTranscript: @escaping (String) -> Void,
                onFailure: @escaping (String) -> Void) throws {
