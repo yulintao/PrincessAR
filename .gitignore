@@ -49,3 +49,4 @@ ci-app/
 # CI 截图（artifact 里取，别进仓库）
 shots/
 ci-logs2/
+c3/
