@@ -34,18 +34,27 @@ final class ChatUITests: XCTestCase {
         XCTAssertTrue(quick.waitForExistence(timeout: 8), "缺少快捷话术按钮")
         quick.tap()
 
+        // 先把"我说了、她还在想"这一帧留下来：对话链路真断的时候，这张图就是证据。
+        Thread.sleep(forTimeInterval: 2)
+        capture(name: "ui-12-ai-chat-asking", note: "发出问题后")
+
         // 用户气泡先出现，然后公主必须回话。
-        let princessBubble = app.staticTexts.matching(
+        // 注意：气泡是 HStack 上挂了 identifier，XCUI 会把它当容器元素，
+        // 按 staticTexts 查会查不到；这里用 any + label 包含来判断。
+        let princessBubble = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@", "安娜丝塔夏")
         ).firstMatch
-        XCTAssertTrue(princessBubble.waitForExistence(timeout: 30), "公主没有回复（对话链路断了）")
+        if !princessBubble.waitForExistence(timeout: 30) {
+            print("chat labels = \(app.descendants(matching: .any).allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty })")
+        }
+        XCTAssertTrue(princessBubble.exists, "公主没有回复（对话链路断了）")
 
         capture(name: "ui-12-ai-chat", note: "AI 对话：用户提问 + 公主回复")
 
         // 再发一条，证明是多轮而不是一次性回放。
         let quick2 = app.buttons.matching(identifier: "chatQuick1").firstMatch
         if quick2.exists { quick2.tap() }
-        let danceReply = app.staticTexts.matching(
+        let danceReply = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@", "跳舞")
         ).firstMatch
         XCTAssertTrue(danceReply.waitForExistence(timeout: 30), "第二轮没有回复")

@@ -37,9 +37,11 @@ final class PreviewStageUITests: XCTestCase {
         let started = Date()
         var reached = false
         while Date().timeIntervalSince(started) < 150 {
-            // 不能用 statusBanner 的 label 判：SwiftUI 给它挂的 identifier 取到的
-            // 元素 label 是 "Rectangular Selection" 这种无关文案。直接扫所有静态文本。
-            if app.staticTexts.allElementsBoundByIndex.contains(where: { $0.label.contains("待机") }) {
+            // 判据用探针，不用横幅文案：探针里的 `idle@Nms` 是状态机真的走完，
+            // `scene:in` 是公主真的挂在场景里（`scene:orphan` 说明被挂到已移除的锚点上，
+            // 那种情况下横幅照样写"待机"，但画面里永远没有人）。
+            let diag = stageDiag(app)
+            if diag.contains("idle@") && diag.contains("scene:in") {
                 reached = true
                 break
             }

@@ -128,8 +128,9 @@ enum PreviewStageBuilder {
 
     @MainActor
     static func build(in arView: ARView) {
-        arView.scene.anchors.removeAll()
-
+        // 千万别在这里 `arView.scene.anchors.removeAll()`：
+        // `attachScene` 刚建的 `PrincessAR.root` 会被一起删掉，而 ARSceneManager 仍持有它，
+        // 于是公主被 `attach` 进一个已经不在场景里的锚点——地台照常渲染，人彻底不出现。
         let root = AnchorEntity(world: .zero)
         root.name = "Preview.root"
 

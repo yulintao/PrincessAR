@@ -367,6 +367,9 @@ public final class PrincessARViewModel: ObservableObject {
         try placementManager.placePrincess(entity, at: PreviewStageLayout.princessPosition, in: arView)
         // 低模没有贴图，材质引用是断的——RealityKit 会整块不画。统一换成珍珠白实心材质。
         PreviewStageBuilder.solidify(entity)
+        // 直接把“她到底在不在场景里”记进探针：`scene == nil` 说明被挂到了已移除的锚点上，
+        // 那种情况下截图永远等不到人，光看状态机是看不出来的。
+        stageMark(entity.scene == nil ? "scene:orphan" : "scene:in")
         stateMachine.transition(to: .placed, reason: "preview placement")
         _ = try? princess.playIdle()
         stateMachine.transition(to: .idle, reason: "idle started")

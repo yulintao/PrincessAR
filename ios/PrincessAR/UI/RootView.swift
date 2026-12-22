@@ -128,6 +128,8 @@ public struct RootView: View {
         VStack(spacing: 12) {            if viewModel.isMusicEnabled {
                 musicVolumeRow
             }
+            // 七个入口横着一排放不下（截图里「重置」被切掉、「跳舞」贴边）。
+            // 拆两排：常用四个在上，动作类三个在下。
             HStack(spacing: 14) {
                 controlButton(systemName: "arrow.counterclockwise", label: "重置") {
                     viewModel.resetScene()
@@ -144,6 +146,9 @@ public struct RootView: View {
                 controlButton(systemName: "list.bullet", label: "舞蹈") {
                     showsDancePicker = true
                 }
+            }
+
+            HStack(spacing: 14) {
                 controlButton(systemName: "car.fill", label: "马车") {
                     if viewModel.state == .entering {
                         viewModel.abortEntrance(reason: "button abort")
