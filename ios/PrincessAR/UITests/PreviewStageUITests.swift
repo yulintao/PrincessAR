@@ -61,6 +61,43 @@ final class PreviewStageUITests: XCTestCase {
         capture(name: "ui-11-preview-princess", note: "预览舞台上的公主（非 AR）")
     }
 
+    /// 语音按钮的「说人话」验收：模拟器没有麦克风，点下去不能尴尬地没反应，
+    /// 必须给出具体原因（没有麦克风 / 权限没给 / 识别器不可用）。
+    /// 真机上的"真的听见了"不在这里假装验证。
+    func testVoiceButtonExplainsItselfOnASimulator() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        let dismiss = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "知道了")).firstMatch
+        if dismiss.waitForExistence(timeout: 8) { dismiss.tap() }
+        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "开始")).firstMatch
+        if start.waitForExistence(timeout: 6) { start.tap() }
+
+        let voice = app.buttons.matching(identifier: "voiceButton").firstMatch
+        XCTAssertTrue(voice.waitForExistence(timeout: 20), "HUD 上应该有「语音」按钮")
+        voice.tap()
+
+        // 首次点会弹系统权限框（语音识别 / 麦克风），替用户点「允许」。
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for _ in 0..<3 {
+            let alert = springboard.alerts.firstMatch
+            if alert.waitForExistence(timeout: 4) {
+                let allow = alert.buttons.matching(
+                    NSPredicate(format: "label IN %@", ["允许", "好", "OK", "Allow"])
+                ).firstMatch
+                if allow.exists { allow.tap() } else { alert.buttons.element(boundBy: alert.buttons.count - 1).tap() }
+            }
+        }
+
+        let status = app.descendants(matching: .any).matching(identifier: "voiceStatus").firstMatch
+        let transcript = app.descendants(matching: .any).matching(identifier: "voiceTranscript").firstMatch
+        let gotAnAnswer = status.waitForExistence(timeout: 25) || transcript.exists
+        capture(name: "ui-14-voice-hud", note: "点过「语音」之后的 HUD")
+
+        // 在听 → 会有「听到：…」；开不起来 → 必须有一句原因。两种情况都不许静默。
+        XCTAssertTrue(gotAnAnswer, "点了语音之后没有任何回话：按钮看起来能用，其实什么都不说")
+    }
+
     private func statusLabel(_ app: XCUIApplication) -> String {
         let banner = app.descendants(matching: .any)
             .matching(identifier: "statusBanner")
