@@ -1614,3 +1614,23 @@ iOS 上却是"脸白、身体洋红"，说明材质替换只覆盖到了一部�
 编译期踩的两个坑（都出在生成代码上，记下来避免重犯）：
 `.init(...)` 在数组字面量里会被解析成"类型自身的 init"，要写成 `Slot(...)`；
 生成器忘了给每个条目加逗号，报 `expected ',' separator`。
+
+### 12. 语音控制人物动作（§4.8）
+
+链路分三层，每层都能单独验：
+
+1. `Core/Voice/VoiceIntent.swift`：纯函数，把一句话解析成 `VoiceIntent`
+   （跳舞 / 收舞 / 马车 / 重置 / 合影 / 音乐 / 后退 / 向前 / 聊天 / 没听懂）。
+   「别跳了」优先于「跳」，否则越喊停她越跳。
+2. `Core/Voice/SpeechCommandListener.swift`：`SFSpeechRecognizer`（中文，优先设备端识别）
+   + `AVAudioEngine` 采音，把识别到的整句交出去；权限被拒、没有麦克风都抛具体错误。
+3. `PrincessARViewModel`：`startVoiceControl / handleVoiceTranscript / apply(_:raw:)`。
+   语音解析出来的动作**走和按钮完全同一套方法**（`toggleDance`、`startEntrance`、
+   `capturePhoto`…），不另开一条路径，避免"语音版和按钮版行为不一致"。
+
+HUD 加了「语音」按钮（在听时变成 `mic.fill`、标签变「在听」），下面一行小字显示
+「听到：…」和「听懂了：…/听见了但不像指令」。`Info.plist` 补了
+`NSMicrophoneUsageDescription`、`NSSpeechRecognitionUsageDescription`。
+
+**诚实边界**：模拟器没有麦克风（`inputNode` 采样率为 0），会明确提示"没有可用的麦克风输入"；
+语音识别这一层**只有真机能验**。CI 里验到的是解析层与"开不起来会说人话"，不是"真的听见了"。

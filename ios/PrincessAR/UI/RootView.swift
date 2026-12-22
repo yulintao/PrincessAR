@@ -168,6 +168,14 @@ public struct RootView: View {
                 .disabled(viewModel.state == .loading)
                 .accessibilityIdentifier("chatButton")
 
+                // 语音控制：麦克风开起来才亮，听到什么、听懂了什么也显示在下面。
+                controlButton(systemName: viewModel.isListening ? "mic.fill" : "mic",
+                              label: viewModel.isListening ? "在听" : "语音") {
+                    viewModel.startVoiceControl()
+                }
+                .disabled(viewModel.state == .loading)
+                .accessibilityIdentifier("voiceButton")
+
                 Button {
                     viewModel.toggleDance()
                 } label: {
@@ -180,6 +188,27 @@ public struct RootView: View {
                 }
                 .disabled(!(viewModel.state == .idle || viewModel.state == .dancing))
                 .accessibilityIdentifier("danceButton")
+            }
+
+            // 语音链路的状态：听到了什么、听懂了什么、为什么没听懂。
+            // 不给这行字的话，"语音没反应"就只剩猜。
+            if viewModel.isListening || !viewModel.voiceStatus.isEmpty || !viewModel.voiceTranscript.isEmpty {
+                VStack(spacing: 2) {
+                    if !viewModel.voiceTranscript.isEmpty {
+                        Text("听到：\(viewModel.voiceTranscript)")
+                            .font(.system(size: 11, weight: .medium))
+                            .accessibilityIdentifier("voiceTranscript")
+                    }
+                    if !viewModel.voiceStatus.isEmpty {
+                        Text(viewModel.voiceStatus)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("voiceStatus")
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
             }
         }
         // 舞蹈清单挂在这一层，和对话面板分属不同视图，两个 sheet 才能各自弹出。

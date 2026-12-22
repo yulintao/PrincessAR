@@ -48,6 +48,18 @@ public final class PrincessARViewModel: ObservableObject {
     /// 这一轮回复到底是谁生成的（设备端模型 / 脚本）。界面上如实显示，不冒充 AI。
     @Published public private(set) var aiBackendLabel: String = PersonaRouter.lastResolutionNote
 
+    // MARK: - 语音控制（§4.8）
+
+    /// 正在听。麦克风真的开起来了才是 true——不是"点了按钮"就算。
+    @Published public private(set) var isListening = false
+    /// 最近一次听到的话。让用户知道是"没听见"还是"听见了但没听懂"。
+    @Published public private(set) var voiceTranscript = ""
+    /// 语音链路自己的状态（权限、模拟器没麦克风等），失败就说清楚。
+    @Published public private(set) var voiceStatus: String = ""
+
+    /// 可替换：真机用系统语音识别，测试里塞假实现。
+    lazy var voiceListener: VoiceCommandListening = SpeechVoiceCommandListener()
+
     /// 对话后端：能用 iOS 26 的设备端模型就用，否则退回确定性脚本。
     public lazy var persona: PersonaResponding = PersonaRouter.makeDefault()
 
@@ -445,10 +457,110 @@ public final class PrincessARViewModel: ObservableObject {
         speech.stopSpeaking(at: .immediate)
     }
 
+    // MARK: - 语音控制
+
+    /// 按住/点一下说话。第一次会申请权限；失败原因直接写进 `voiceStatus`。
+    public func startVoiceControl() {
+        guard !isListening else {
+            stopVoiceControl()
+            return
+        }
+        voiceStatus = "正在请求麦克风与语音识别权限…"
+        Task { @MainActor in
+            let granted = await SpeechVoiceCommandListener.requestPermission()
+            guard granted else {
+                voiceStatus = "没有麦克风或语音识别权限，语音控制不可用"
+                return
+            }
+            self.beginListening()
+        }
+    }
+
+    @MainActor
+    func beginListening() {
+        do {
+            try voiceListener.start(
+                onTranscript: { [weak self] text in self?.handleVoiceTranscript(text) },
+                onFailure: { [weak self] reason in
+                    self?.voiceStatus = reason
+                    self?.isListening = false
+                })
+            isListening = true
+            voiceStatus = "在听：可以说「跳支舞」「后退」「来马车」"
+        } catch {
+            isListening = false
+            voiceStatus = error.localizedDescription
+        }
+    }
+
+    public func stopVoiceControl() {
+        voiceListener.stop()
+        isListening = false
+        voiceStatus = "已停止收听"
+    }
+
+    /// 识别到一句话：先显示出来，再解析成动作，最后真的执行。
+    public func handleVoiceTranscript(_ raw: String) {
+        voiceTranscript = raw
+        apply(VoiceIntentParser.parse(raw), raw: raw)
+    }
+
+    /// 语音意图 → 真实动作。和按钮走同一套方法，不另开一条路径。
+    public func apply(_ intent: VoiceIntent, raw: String = "") {
+        switch intent {
+        case .dance:
+            guard stateMachine.state == .idle else {
+                voiceStatus = "现在不在待机（\(stateMachine.state)），先跳不了"
+                return
+            }
+            toggleDance()
+            voiceStatus = "听懂了：跳舞"
+        case .stopDance:
+            stopDance()
+            voiceStatus = "听懂了：收舞"
+        case .entrance:
+            guard canStartEntrance else {
+                voiceStatus = "马车现在进不来（\(stateMachine.state)）"
+                return
+            }
+            startEntrance()
+            voiceStatus = "听懂了：马车入场"
+        case .reset:
+            resetScene()
+            voiceStatus = "听懂了：重置"
+        case .photo:
+            capturePhoto()
+            voiceStatus = "听懂了：合影"
+        case .toggleMusic:
+            toggleMusic()
+            voiceStatus = "听懂了：音乐\(isMusicEnabled ? "开" : "关")"
+        case .stepBack:
+            nudgePrincess(by: -0.25)
+            voiceStatus = "听懂了：后退"
+        case .stepForward:
+            nudgePrincess(by: 0.25)
+            voiceStatus = "听懂了：向前"
+        case let .chat(text):
+            voiceStatus = "听懂了：聊天"
+            Task { await sendChat(text) }
+        case .unrecognised:
+            voiceStatus = raw.isEmpty ? "没听到声音" : "听见了「\(raw)」，但不像指令"
+        }
+    }
+
+    /// 让公主在朝向方向前后挪一点。语音"退后/往前"用，不破坏缩放与旋转。
+    public func nudgePrincess(by meters: Float) {
+        guard let entity = princess.entity else { return }
+        var position = entity.position
+        position.z += meters
+        entity.position = position
+    }
+
     public func pause() {
         sessionController.pauseSession()
         audioManager.pauseMusic()
         stopSpeaking()
+        stopVoiceControl()
     }
 
     public func resume() {

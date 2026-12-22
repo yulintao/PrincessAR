@@ -39,6 +39,8 @@ targets:
         CFBundleVersion: "1"
         NSCameraUsageDescription: "相机用于 AR 空间定位，把 3D 公主放置在真实地面上。画面只在设备本地处理，不会上传。"
         NSPhotoLibraryAddUsageDescription: "「合影」把当前 AR 画面存入相册。只写入你主动拍的那一张，不读取其它照片。"
+        NSMicrophoneUsageDescription: "语音控制用麦克风接收你说的指令（比如「跳支舞」「后退」）。只在按住说话时录音，不上传。"
+        NSSpeechRecognitionUsageDescription: "语音控制把你说的话转成文字，再翻译成公主的动作。优先在设备端识别。"
         UIRequiredDeviceCapabilities: [arm64, arkit]
         UILaunchScreen:
           UIColorName: ""
