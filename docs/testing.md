@@ -168,7 +168,32 @@ CI 侧：`xcodebuild test -only-testing:PrincessAR-UITests -resultBundlePath ui.
 ——UI test target 必须写进 scheme 的 test action；同时单测那一步要显式
 `-only-testing:PrincessAR-Tests`，否则会顺带把 UI 测试也跑一遍。
 
-### 8.1 独立动作 USDZ 的 RealityKit 实测（四次 CI 才定案）
+### 8.0.2 预览舞台 + AI 对话的端到端证据（run 50978932230 全绿）
+
+这一轮加了三块测试，各自钉一个**之前只能靠肉眼猜**的结论：
+
+| 测试 | 钉住的事实 |
+| --- | --- |
+| `PreviewModelLoadTests`（单测） | 预览低模能在主线程之外 200 ms 级解码完（实测 203 ms），包围盒 `1.54×0.98×0.55`；"模拟器太慢所以不显示"这个假设被数据否掉 |
+| `PreviewStageLayoutTests`（单测） | 地台尺寸、公主落位、相机朝向这些常量不会被随手改掉 |
+| `PersonaServiceTests`（单测，7+2 条） | 脚本后端确定性；`ResilientPersonaService` 在主后端抛错时降级、连错两次后不再白等 |
+| `PreviewStageUITests`（XCUITest） | 判据改读探针：`stageDiag` 必须出现 `idle@` **且**出现 `scene:in`，即"她真的在场景图里 + 状态机真的到待机"；用 `statusBanner` 文案判会被 `Rectangular Selection` 这种系统文案带偏 |
+| `ChatUITests`（XCUITest） | 打开对话面板 → 点快捷话术 → 断言公主气泡里出现「安娜丝塔夏」→ 再问一句断言出现「跳舞」，两轮都截图 |
+
+**实测结果（run 50978932230，提交 `d4817e9`，全绿）**：
+
+| 图 | 内容 |
+| --- | --- |
+| `ui-09-preview-stage.png` / `ui-11-preview-princess.png` | 公主站在地台上，探针 `lod:begin@2ms → lod:ok@2038ms → clips:ok@2392ms → scene:in@2394ms → idle@2395ms` |
+| `ui-12-ai-chat-asking.png` | 用户气泡「你是谁？」已上屏（发出后 2 s 的中间帧） |
+| `ui-12-ai-chat.png` | 公主回「我是安娜丝塔夏，冰原上的公主。你把我叫醒了，这里就是我的舞台。」，后端标签「脚本（设备端模型不可用）」 |
+| `ui-13-ai-chat-second-turn.png` | 第二轮「给我跳支舞」→ 公主回「想看我跳舞？按下面那颗「跳舞」，我转一圈给你看。」，证明是多轮而不是回放 |
+
+**诚实边界**：模拟器上 Apple 设备端模型**生成必失败**（`ModelManagerError 1026`，模型资产不随模拟器下发），
+所以"AI 人物交互"在模拟器上的证据是"链路通 + 降级说实话"，**不是**"设备端大模型真的在生成"。
+真机（iOS 26 + 已下载模型）这一栏仍是 0 证据。
+
+
 
 让 idle/walk 这类“独立动作文件”（模型与动画分离，PROJECT_SPEC §4.2）在 RealityKit 里真的可播，踩了四遍坑。结论按顺序记，避免重试：
 

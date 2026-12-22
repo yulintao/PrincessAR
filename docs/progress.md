@@ -1562,3 +1562,23 @@ Blender 的 usdz 再打包把贴图丢了，RealityKit 对"材质引用了不存
 Base Color），生成纯色 Principled BSDF，并清掉顶点色（顶点色会乘上去把洋红带回来）。
 重烘后本地 Blender 渲染 `shots/lod-flat.png`：**冰蓝公主，王冠/银发/双层裙摆都在**，
 符合"冰原公主"设定，不再是洋红剪影。
+
+### 8. AI 对话的降级与多轮：run `50978932230` 全绿
+
+`ResilientPersonaService` 让"availability 说可用、真调用报 1026"这种撒谎不再表现为
+"公主不说话"或"气泡里一堆 NSError"：第一轮降级、连错两次后停用设备端模型。
+UI 测试两轮对话都过了：
+
+- `ui-12-ai-chat.png`：她说「我是安娜丝塔夏，冰原上的公主。你把我叫醒了，这里就是我的舞台。」，
+  标签如实写「脚本（设备端模型不可用）」；
+- `ui-13-ai-chat-second-turn.png`：第二轮「给我跳支舞」她回「……按下面那颗「跳舞」，我转一圈给你看。」
+
+这一轮 5 个步骤（构建 / 单测 / 打包 / UI 测试 / 截图真实性）全部 success，是**第一次整条链路全绿**。
+测试清单同步写进 `docs/testing.md` §8.0.2，并标明"模拟器证明的是链路与降级，不是设备端大模型在生成"。
+
+### 9. 未完成（下一轮）
+
+洋红仍然存在：本地 Blender 渲染同一份 `.blend` 是冰蓝配色（`shots/lod-flat.png`），
+iOS 上却是"脸白、身体洋红"，说明材质替换只覆盖到了一部分网格。
+已加 `PreviewStageBuilder.materialAudit` 探针（`paint:<n>model/<n>simple/<n>pbr`），
+等这一轮 CI 把它们数出来再定下一步，不靠猜。
