@@ -8,15 +8,15 @@ on:
 
 # macOS 托管 runner 近期长期排队（"job was not acquired by Runner of type hosted"，
 # 15 分钟拿不到机器就判红，一行代码都没跑）。同一条分支上的重复排队只会互相挤占名额，
-# 所以这里显式取消旧队列，并把机型钉到 macos-13（Intel 池，队列明显更短；Xcode 15.x
-# 对 iOS 17 目标足够用）。
+# 所以这里显式取消旧队列。机型钉 macos-15：macos-13 已于 2025-12-04 退役
+# （排队等不到机器），macos-14 已于 2026-11-02 退役，只剩 15 / 26 可用。
 concurrency:
   group: ios-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-and-test:
-    runs-on: macos-13
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
