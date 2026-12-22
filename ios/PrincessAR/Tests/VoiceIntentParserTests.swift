@@ -3,6 +3,7 @@ import XCTest
 
 /// 语音控制的第一层：一句话到底被解析成什么。
 /// 这层不碰麦克风，所以能在 CI 的模拟器上稳定跑——麦克风那层只有真机能验。
+@MainActor
 final class VoiceIntentParserTests: XCTestCase {
 
     func testDancePhrases() {
