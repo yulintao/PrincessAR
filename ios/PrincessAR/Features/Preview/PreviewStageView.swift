@@ -193,25 +193,41 @@ enum PreviewStageBuilder {
         var models = 0
         var simple = 0
         var textured = 0
+        var slots = 0
         var walker: (Entity) -> Void = { _ in }
         walker = { node in
             if let model = node.components[ModelComponent.self] {
                 models += 1
+                slots += materialSlotCount(model.mesh)
                 if model.materials.allSatisfy({ $0 is SimpleMaterial }) { simple += 1 }
                 if model.materials.contains(where: { $0 is PhysicallyBasedMaterial }) { textured += 1 }
             }
             node.children.forEach(walker)
         }
         walker(entity)
-        return "paint:\(models)model/\(simple)simple/\(textured)pbr"
+        return "paint:\(models)model/\(simple)simple/\(slots)slots/\(textured)pbr"
     }
 
     @MainActor
     private static func apply(_ material: SimpleMaterial, to entity: Entity) {
         if var model = entity.components[ModelComponent.self] {
-            model.materials = [material]
+            // 一个网格可能带几十个材质子集（脸/发/裙/披风…）。只给一个材质时，
+            // RealityKit 会把没分到材质的子集画成洋红——"脸白、身上洋红"就是这么来的。
+            // 所以按子集数量铺满同一颗材质。
+            let parts = max(1, materialSlotCount(model.mesh))
+            model.materials = Array(repeating: material, count: parts)
             entity.components.set(model)
         }
         for child in entity.children { apply(material, to: child) }
+    }
+
+    /// 网格里一共几个材质子集/分片。
+    @MainActor
+    private static func materialSlotCount(_ mesh: MeshResource) -> Int {
+        var count = 0
+        for model in mesh.contents.models {
+            count += model.parts.count
+        }
+        return count
     }
 }
