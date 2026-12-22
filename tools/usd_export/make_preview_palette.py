@@ -93,7 +93,7 @@ def main():
         colour, roughness = pick(entry["subset"])
         r, g, b = colour
         lines.append(
-            f"        .init(name: \"{entry['subset']}\", "
+            f"        Slot(name: \"{entry['subset']}\", "
             f"red: {r:.3f}, green: {g:.3f}, blue: {b:.3f}, roughness: {roughness:.2f})"
         )
 
