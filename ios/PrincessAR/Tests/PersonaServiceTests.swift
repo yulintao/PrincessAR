@@ -1,5 +1,7 @@
 import XCTest
 
+@testable import PrincessAR
+
 /// 对话层的契约：固定文案钉死、多轮不重复、后端选择如实。
 ///
 /// 这些断言故意写死具体中文，是为了让“回复被悄悄改掉”在 CI 上直接红，
