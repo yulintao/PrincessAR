@@ -1551,3 +1551,14 @@ HUD 也从一排挤不下改成两排。
 连续失败两次后不再尝试设备端模型，改用脚本回答，`backendLabel` 如实写成
 "设备端模型本次不可用，已转脚本"；错误气泡改成一句人话，原始错误只留在 backend 小字。
 新增两条单测钉住降级与"不重复白等"。
+
+### 7. 洋红的真正原因：贴图根本没进 usdz
+
+解开 `PrincessAnastasiaPreview.usdz` 只有一个 `.usdc`，**没有任何 PNG**：
+Blender 的 usdz 再打包把贴图丢了，RealityKit 对"材质引用了不存在的贴图"就画成洋红。
+所以之前 `solidify` 换 `SimpleMaterial` 没救回来——问题不在材质槽，在贴图引用。
+
+修法：`make_preview_lod.py` 新增 `bake_flat_colours`——按材质取贴图平均色（无贴图则取
+Base Color），生成纯色 Principled BSDF，并清掉顶点色（顶点色会乘上去把洋红带回来）。
+重烘后本地 Blender 渲染 `shots/lod-flat.png`：**冰蓝公主，王冠/银发/双层裙摆都在**，
+符合"冰原公主"设定，不再是洋红剪影。

@@ -38,6 +38,90 @@ def parse_args():
     return args
 
 
+def average_colour(image: bpy.types.Image):
+    """Average RGB of an image, ignoring fully transparent pixels."""
+    try:
+        width, height = image.size
+        if not width or not height:
+            return None
+        pixels = list(image.pixels)
+    except Exception as exc:  # packed file missing, unsupported format ...
+        print(f"texture unreadable for {image.name}: {exc}")
+        return None
+    step = max(1, (width * height) // 4096)
+    total = [0.0, 0.0, 0.0]
+    weight = 0.0
+    channels = image.channels or 4
+    for pixel_index in range(0, width * height, step):
+        base = pixel_index * channels
+        alpha = pixels[base + 3] if channels >= 4 else 1.0
+        if alpha <= 0.05:
+            continue
+        total[0] += pixels[base]
+        total[1] += pixels[base + 1]
+        total[2] += pixels[base + 2]
+        weight += 1
+    if weight == 0:
+        return None
+    return [min(1.0, max(0.0, value / weight)) for value in total]
+
+
+def material_colour(material: bpy.types.Material):
+    """A representative flat colour for a material: its texture average, else base colour."""
+    texture_colour = None
+    base_colour = None
+    if material.use_nodes and material.node_tree:
+        for node in material.node_tree.nodes:
+            if node.type == "TEX_IMAGE" and node.image is not None and texture_colour is None:
+                texture_colour = average_colour(node.image)
+            elif node.type == "BSDF_PRINCIPLED" and base_colour is None:
+                base_colour = list(node.inputs["Base Color"].default_value)[:3]
+    colour = texture_colour or base_colour or list(material.diffuse_color)[:3]
+    # Keep it visible: a fully black bake reads as "no model at all".
+    if max(colour) < 0.05:
+        return [0.22, 0.20, 0.28]
+    return colour
+
+
+def bake_flat_colours(meshes):
+    """Replace every material with a texture-free Principled BSDF of the same average colour."""
+    cache = {}
+    for obj in meshes:
+        mesh = obj.data
+        for slot in obj.material_slots:
+            material = slot.material
+            if material is None:
+                material = bpy.data.materials.new(name=f"{obj.name}-flat")
+                material.use_nodes = True
+                slot.material = material
+            key = material.name
+            if key not in cache:
+                cache[key] = material_colour(material)
+            colour = cache[key]
+
+            flat = bpy.data.materials.new(name=f"{key}-flat")
+            flat.use_nodes = True
+            bsdf = flat.node_tree.nodes.get("Principled BSDF")
+            bsdf.inputs["Base Color"].default_value = (*colour, 1.0)
+            bsdf.inputs["Roughness"].default_value = 0.8
+            bsdf.inputs["Metallic"].default_value = 0.0
+            if "Specular IOR Level" in bsdf.inputs:
+                bsdf.inputs["Specular IOR Level"].default_value = 0.2
+            slot.material = flat
+
+        # Vertex colours would multiply the base colour and bring the magenta back.
+        for attribute in list(mesh.color_attributes):
+            mesh.color_attributes.remove(attribute)
+
+    for material in list(bpy.data.materials):
+        if material.users == 0:
+            bpy.data.materials.remove(material)
+    for image in list(bpy.data.images):
+        if image.users == 0:
+            bpy.data.images.remove(image)
+    return len(cache)
+
+
 def main():
     args = parse_args()
     usdz = os.path.abspath(args["usdz"])
@@ -88,6 +172,14 @@ def main():
         if image.size[0] > args["texture"] or image.size[1] > args["texture"]:
             image.scale(args["texture"], args["texture"])
 
+    # Textures do not survive the usdz re-package (the archive ends up with a single
+    # .usdc and no images), and RealityKit then paints everything magenta for
+    # "missing texture". So bake the look down to flat colours: one Principled BSDF
+    # per material, base colour = average of the material's texture (or its own
+    # base colour when there is no texture). Result: a texture-free LOD that still
+    # reads as the princess instead of a magenta silhouette.
+    baked = bake_flat_colours(meshes)
+
     tri_after = 0
     for obj in meshes:
         tri_after += sum(len(p.vertices) - 2 for p in obj.data.polygons)
@@ -104,6 +196,7 @@ def main():
         "triangles_before": tri_before,
         "triangles_after": tri_after,
         "triangles_removed_ratio": round(1 - tri_after / tri_before, 4) if tri_before else 0,
+        "materials_baked_flat": baked,
     }
     with open(report_path, "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=2)
