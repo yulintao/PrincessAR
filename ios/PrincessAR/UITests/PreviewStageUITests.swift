@@ -131,6 +131,13 @@ final class PreviewStageUITests: XCTestCase {
         XCTAssertTrue(toast.waitForExistence(timeout: 8), "点了换装必须报出当前风格，否则等于没换")
         Thread.sleep(forTimeInterval: 2)
         capture(name: "ui-16-costume-moonlight", note: "换成月光之后")
+
+        // 再点一次 → 暖炉（红金）。三套都要有画面证据，不然只有两套能看。
+        costume.tap()
+        let ember = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "换装：暖炉")).firstMatch
+        XCTAssertTrue(ember.waitForExistence(timeout: 8), "第三次必须轮到暖炉")
+        Thread.sleep(forTimeInterval: 2)
+        capture(name: "ui-17-costume-ember", note: "换成暖炉之后")
     }
 
     private func statusLabel(_ app: XCUIApplication) -> String {

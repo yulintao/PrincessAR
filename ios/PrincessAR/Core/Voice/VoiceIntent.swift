@@ -16,6 +16,8 @@ public enum VoiceIntent: Equatable {
     case chat(String)
     /// 说了话，但不像任何指令，也不像提问。
     case unrecognised
+    /// 换一套配色。三套循环：冰原 → 月光 → 暖炉。
+    case changeCostume
 }
 
 public enum VoiceIntentParser {
@@ -24,6 +26,7 @@ public enum VoiceIntentParser {
     /// 每条都要求"包含"，因为中文口语里指令很少是整句。
     private static let rules: [(keywords: [String], intent: VoiceIntent)] = [
         (["别跳", "不要跳", "停舞", "停止跳", "不跳了", "收舞"], .stopDance),
+        (["换装", "换衣", "换件衣服", "换个造型", "换套", "换身"], .changeCostume),
         (["马车", "入场", "坐车来", "来接我"], .entrance),
         (["重置", "复位", "重来", "回到原位", "恢复初始"], .reset),
         (["合影", "拍照", "照片", "截图"], .photo),

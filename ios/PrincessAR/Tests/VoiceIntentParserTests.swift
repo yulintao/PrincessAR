@@ -30,6 +30,23 @@ final class VoiceIntentParserTests: XCTestCase {
         XCTAssertEqual(VoiceIntentParser.parse("往前走一步"), .stepForward)
     }
 
+    func testCostumePhrases() {
+        XCTAssertEqual(VoiceIntentParser.parse("换件衣服"), .changeCostume)
+        XCTAssertEqual(VoiceIntentParser.parse("换个造型吧"), .changeCostume)
+        XCTAssertEqual(VoiceIntentParser.parse("换装"), .changeCostume)
+    }
+
+    @MainActor
+    func testVoiceCostumeCommandCyclesThePalette() {
+        let viewModel = PrincessARViewModel()
+        XCTAssertEqual(viewModel.costumeTheme, .iceRealm)
+        viewModel.handleVoiceTranscript("换件衣服")
+        XCTAssertEqual(viewModel.costumeTheme, .moonlight, "说完「换件衣服」配色必须真的切过去")
+        XCTAssertTrue(viewModel.voiceStatus.contains("换装"), viewModel.voiceStatus)
+        viewModel.handleVoiceTranscript("换套衣服")
+        XCTAssertEqual(viewModel.costumeTheme, .ember, "连续说到第三套要能继续往下走")
+    }
+
     func testQuestionBecomesChat() {
         XCTAssertEqual(VoiceIntentParser.parse("你是谁？"), .chat("你是谁"))
         XCTAssertEqual(VoiceIntentParser.parse("给我讲个故事"), .chat("给我讲个故事"))

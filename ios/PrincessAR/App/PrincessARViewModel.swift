@@ -559,6 +559,9 @@ public final class PrincessARViewModel: ObservableObject {
         case let .chat(text):
             voiceStatus = "听懂了：聊天"
             Task { await sendChat(text) }
+        case .changeCostume:
+            cycleCostume()
+            voiceStatus = "听懂了：换装 \(costumeTheme.displayName)"
         case .unrecognised:
             voiceStatus = raw.isEmpty ? "没听到声音" : "听见了「\(raw)」，但不像指令"
         }
@@ -579,6 +582,7 @@ public final class PrincessARViewModel: ObservableObject {
         case .toggleMusic: line = isMusicEnabled ? "音乐起。" : "音乐先关掉。"
         case .stepBack: line = "我退后一点。"
         case .stepForward: line = "我再靠近些。"
+        case .changeCostume: line = "换上「\(costumeTheme.displayName)」这套。"
         case .chat, .unrecognised: line = nil
         }
         guard let line else { return }
