@@ -184,24 +184,25 @@ enum PreviewStageBuilder {
         backdrop.orientation = simd_quatf(angle: .pi / 2, axis: SIMD3<Float>(1, 0, 0))
 
         // 接地阴影：两个被压扁的球，从上方看就是同心圆。
-        // 教训：`UnlitMaterial` + 带 alpha 的贴图在 iOS 17 上默认走不透明混合，
-        // 上一版直接把一块 1.25 m 的黑方块铺在脚下；改成 SimpleMaterial 的半透明颜色
-        // 才真的会混合，而平面做不出圆，压扁的球既有圆形轮廓又不吃几何精度。
+        // 教训一：`UnlitMaterial` + 带 alpha 的贴图在 iOS 17 上默认走不透明混合，
+        // 上一版直接把一块 1.25 m 的黑方块铺在脚下；用 SimpleMaterial 的半透明颜色才真的会混合。
+        // 教训二：第一版半径 0.62 m（直径 1.24 m）比人还宽，整块地台被压成一个大黑椭圆，
+        // 还盖住了 HUD。脚只有 0.3 m 宽，阴影就该是脚踝尺度——现在收到 0.30/0.18 m。
         let shadowOuter = ModelEntity(
-            mesh: .generateSphere(radius: 0.62),
-            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.30), isMetallic: false)]
+            mesh: .generateSphere(radius: 0.30),
+            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.24), isMetallic: false)]
         )
         shadowOuter.name = "Preview.shadow.outer"
-        shadowOuter.scale = SIMD3<Float>(1, 0.006, 1)
-        shadowOuter.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.010,
+        shadowOuter.scale = SIMD3<Float>(1, 0.004, 1)
+        shadowOuter.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.008,
                                             PreviewStageLayout.princessPosition.z)
         let shadowInner = ModelEntity(
-            mesh: .generateSphere(radius: 0.38),
-            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.26), isMetallic: false)]
+            mesh: .generateSphere(radius: 0.18),
+            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.22), isMetallic: false)]
         )
         shadowInner.name = "Preview.shadow.inner"
-        shadowInner.scale = SIMD3<Float>(1, 0.006, 1)
-        shadowInner.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.014,
+        shadowInner.scale = SIMD3<Float>(1, 0.004, 1)
+        shadowInner.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.012,
                                             PreviewStageLayout.princessPosition.z)
 
         // 轮廓光：从背后偏侧打过来，勾出发梢/披风的边。
