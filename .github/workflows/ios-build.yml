@@ -73,6 +73,44 @@ jobs:
             echo "no app bundle produced"
           fi
 
+      # 模拟器包只证明"逻辑跑得通"。用户真正要的是"能装进真机的包"，所以这里再编一份
+      # iPhoneOS 版本并打成 .ipa。CI 上没有开发者证书，只能出**未签名** .ipa：
+      # 它能被 Xcode / AltStore / 企业签名流程重签后装进真机，但 CI 无法替你签名，
+      # 也无法跑真机 AR —— 这两件事仍然只能在有设备的机器上做（docs/deployment.md）。
+      - name: Archive for device (unsigned .ipa)
+        if: always()
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/PrincessAR.xcodeproj -scheme PrincessAR \
+            -configuration Release -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath build/PrincessAR.xcarchive \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            archive 2>&1 | tee xcodebuild-archive.log || true
+          APP=build/PrincessAR.xcarchive/Products/Applications/PrincessAR.app
+          if [ -d "$APP" ]; then
+            rm -rf ipa && mkdir -p ipa/Payload
+            cp -R "$APP" ipa/Payload/
+            (cd ipa && zip -qry ../PrincessAR-unsigned.ipa Payload)
+            ls -lh PrincessAR-unsigned.ipa
+            # 真机包里必须有 AR 资产，否则"能装"也是个空壳。
+            unzip -l PrincessAR-unsigned.ipa | grep -E "usdz|wav" | head -20
+          else
+            echo "no device app bundle produced"
+            tail -40 xcodebuild-archive.log
+          fi
+          # 断言放最后：编不出来必须红，不能让"没产物"悄悄通过。
+          grep -q "ARCHIVE SUCCEEDED" xcodebuild-archive.log
+
+      - name: Upload device ipa (unsigned)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: princessar-iphoneos-ipa
+          path: PrincessAR-unsigned.ipa
+          if-no-files-found: warn
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -82,6 +120,7 @@ jobs:
             xcodebuild-build.log
             xcodebuild-test.log
             xcodebuild-uitest.log
+            xcodebuild-archive.log
             ui.xcresult
           if-no-files-found: warn
 
