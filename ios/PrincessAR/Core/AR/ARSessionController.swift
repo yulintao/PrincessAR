@@ -115,6 +115,12 @@ public final class ARSessionController: NSObject {
         return try run(configuration)
     }
 
+    /// 底层那条 `ARSession`（测试里注入的是假壳子，这里就是 nil）。
+    ///
+    /// **必须挂到 `ARView.session` 上**：控制器自己 new 一条会话、再让 `ARView` 用另一条，
+    /// 相机流永远不会进到 RealityKit 的渲染管线里——授权、平面检测全正常，屏幕仍是纯黑。
+    public var arSession: ARSession? { session as? ARSession }
+
     /// 真正把会话跑起来。授权与否的判定留给上面两个入口，这里只做"能不能重复启动"的守门。
     private func run(_ configuration: ARWorldTrackingConfiguration) throws -> ARWorldTrackingConfiguration {
         guard !isRunning else {

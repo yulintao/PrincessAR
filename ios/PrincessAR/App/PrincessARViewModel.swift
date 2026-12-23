@@ -238,6 +238,12 @@ public final class PrincessARViewModel: ObservableObject {
 
     public func attachScene(_ arView: ARView) {
         self.arView = arView
+        // 会话必须由控制器那条接管：RealityKit 只画 `arView.session` 的相机流。
+        // 之前控制器跑的是自己 new 的 ARSession，ARView 那条从没启动过，
+        // 相机授权给了、平面也识别不到——因为管线里根本没有一帧画面。
+        if arView.cameraMode == .ar, let arSession = sessionController.arSession {
+            arView.session = arSession
+        }
         sceneManager.createScene(in: arView)
         // 合影用：把当前画面（含 AR 内容）拍成 UIImage。
         // iOS 17 的 ARView 只有异步快照 `snapshot(saveToHDR:completion:)`，
@@ -332,13 +338,50 @@ public final class PrincessARViewModel: ObservableObject {
             registerBuiltInClips()
             isPrincessLoaded = true
             stateMachine.transition(to: .ready, reason: "model loaded")
+            // 平面识别不出来时也要有出路：给她一个"自动落位"。
+            scheduleAutoPlacement()
         } catch {
             stateMachine.fail("模型装载失败：\(error)")
         }
     }
 
-    // MARK: - AR 兜底
+    // MARK: - 自动落位
 
+    /// 平面迟迟识别不出来时不能让人对着空房间干等：6 秒还没点屏幕，
+    /// 就按相机朝向估算一个正前方落点，先让她出现；之后点地面仍可重摆。
+    private var autoPlaceTask: Task<Void, Never>?
+
+    func scheduleAutoPlacement(after seconds: Double = 6.0) {
+        autoPlaceTask?.cancel()
+        guard !usesPreviewStage else { return }
+        autoPlaceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await self?.autoPlaceIfStillWaiting()
+        }
+    }
+
+    @MainActor
+    func autoPlaceIfStillWaiting() async {
+        guard stateMachine.state == .ready,
+              !usesPreviewStage,
+              let arView,
+              let frame = arView.session.currentFrame,
+              let entity = princess.entity else { return }
+        let world = ARPlacementManager.estimatedGroundPoint(cameraTransform: frame.camera.transform)
+        do {
+            entity.isEnabled = true
+            try placementManager.placePrincess(entity, at: world, in: arView)
+            stateMachine.transition(to: .placed, reason: "auto placed")
+            _ = try? princess.playIdle()
+            stateMachine.transition(to: .idle, reason: "idle started")
+            statusMessage = "已按相机朝向落位 · 点地面可重摆"
+        } catch {
+            stateMachine.fail("自动落位失败：\(error)")
+        }
+    }
+
+    // MARK: - AR 兜底
     /// 预览兜底的原因。界面据此换文案：是"设备不支持"，还是"相机没开"。
     @Published public private(set) var previewReason: String = ""
 
@@ -707,6 +750,7 @@ public final class PrincessARViewModel: ObservableObject {
 
     func placePrincessEntity(at result: ARRaycastResult, in arView: ARView) throws {
         guard let entity = princess.entity else { throw ARPlacementManager.PlacementError.entityMissing }
+        autoPlaceTask?.cancel() // 用户自己点了就不需要自动落位了
         entity.isEnabled = true
         try placementManager.placePrincess(entity, at: result, in: arView)
         stateMachine.transition(to: .placed, reason: "placed by tap")
@@ -967,6 +1011,7 @@ public final class PrincessARViewModel: ObservableObject {
                     self.registerBuiltInClips()
                     self.isPrincessLoaded = true
                     self.stateMachine.transition(to: .ready, reason: "reload after reset")
+                    self.scheduleAutoPlacement()
                 }
             } catch {
                 self.stateMachine.fail("重置后装载失败：\(error)")

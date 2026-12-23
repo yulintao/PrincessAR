@@ -229,3 +229,17 @@ final class ARFallbackToPreviewTests: XCTestCase {
         XCTAssertTrue(viewModel.usesPreviewStage)
     }
 }
+
+extension ARCameraPermissionTests {
+
+    /// 控制器必须把底层会话暴露出来，`ARView` 才有得可挂。
+    func testDefaultControllerExposesTheUnderlyingARSession() {
+        XCTAssertNotNil(ARSessionController().arSession, "ARView 只能画这条会话的相机流")
+    }
+
+    /// 测试注入的是假壳子，不该假装自己是真 `ARSession`。
+    func testInjectedFakeSessionHasNoUnderlyingARSession() {
+        let controller = ARSessionController(session: ARSessionControllerTests.MockSession())
+        XCTAssertNil(controller.arSession)
+    }
+}

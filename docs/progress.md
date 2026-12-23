@@ -1973,3 +1973,30 @@ CI 全绿与截图核对见下一节记录。
   暖炉 `1.00/0.99/0.97`）。眼神光是"贴高光点"，本就该是画面里最亮的那一小块；
 - 断言从"只测冰原、差 1.5"改成**遍历三套、差 1.9**，并且文案带上主题名。
   差 1.5 太宽松，差 0.01 也能贴近临界值蒙过去；1.9 才能真正锁住"一眼能看出亮"。
+
+### 24. AR 模式从来没有接过相机流 + 平面识别不出来就没路走
+
+修完权限之后继续顺着链路往上查，发现**更要命的一条**：
+
+`PrincessARViewModel` 的 `sessionController = ARSessionController()` 内部 new 了**自己的一条
+`ARSession`**，而 `ARContainerView` 用的是 `ARView(...)` 自带的另一条会话。两条会话互不相干，
+控制器 `run` 的那条没有任何渲染消费方——RealityKit 只画 `arView.session` 的相机流。
+所以即使相机授权成功、`ARWorldTrackingConfiguration` 正常跑，屏幕**依然纯黑**。
+历史上所有"AR 截图"其实都是预览舞台（`cameraMode: .nonAR`）出的图，这条链路从没在真机上验证过。
+
+- `ARSessionController` 新增 `arSession`（`session as? ARSession`），把底层会话暴露出来；
+- `attachScene` 在 `arView.cameraMode == .ar` 时执行 `arView.session = sessionController.arSession`；
+- 新增两条单测：默认可拿到真 `ARSession`、注入假壳子时为 nil。
+
+同一条链路上的第二个坑：**一个平面都识别不出来就没有下一步**。
+
+- `ARPlacementManager.raycast` 原来只查 `existingPlaneGeometry`。浅色地毯、暗光、刚进门的房间
+  常常一次都打不中，用户只能反复点、反复看到"没能识别到地面"；
+- 改成三级回落：`existingPlaneGeometry → existingPlaneInfinite → estimatedPlane`。
+  后两级仍是 ARKit 基于真实位姿给出的射线结果（精度低），不是伪造坐标；
+- 再加**自动落位**：进入 `.ready` 后 6 秒用户还没点，就按相机朝向估算落点
+  （前向投影 + 前 1.2 m、地面按"手机离地 1.35 m"估算），先让她出现，
+  状态条写"已按相机朝向落位 · 点地面可重摆"，用户随时可以点地面重摆；
+- 估算算法抽成纯函数 `estimatedGroundPoint(cameraTransform:distance:eyeDrop:)`，
+  新增 `ARPlacementEstimateTests` 三条：朝 -Z 的落点、手机垂直朝地时退化不能出 NaN、
+  默认距离要在 0.8–2.0 m 之间（太近顶镜头、太远小成一个点）。

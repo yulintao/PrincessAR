@@ -52,12 +52,42 @@ public final class ARPlacementManager {
         detectedPlaneCount = 0
     }
 
-    /// 从屏幕点做射线检测，只允许水平面结果。
+    /// 从屏幕点做射线检测，只认水平面。
+    ///
+    /// 三级回落：已识别平面几何 → 已识别平面（无界）→ ARKit 的估计平面。
+    /// 只查 `existingPlaneGeometry` 时，浅色地毯、暗光、刚进门的房间常常一次都打不中，
+    /// 用户就会连着点、连着看到"没能识别到地面"，像 App 坏了。
+    /// `estimatedPlane` 仍然是 ARKit 基于真实位姿给出的射线结果（精度低），不是伪造坐标。
     public func raycast(from point: CGPoint, in arView: ARView) -> ARRaycastResult? {
-        let results = arView.raycast(from: point,
-                                     allowing: .existingPlaneGeometry,
-                                     alignment: .horizontal)
-        return results.first
+        let attempts: [(ARRaycastQuery.Target, ARRaycastQuery.TargetAlignment)] = [
+            (.existingPlaneGeometry, .horizontal),
+            (.existingPlaneInfinite, .horizontal),
+            (.estimatedPlane, .horizontal),
+        ]
+        for (target, alignment) in attempts {
+            if let hit = arView.raycast(from: point, allowing: target, alignment: alignment).first {
+                return hit
+            }
+        }
+        return nil
+    }
+
+    /// 相机正前方的估算落点，给"一个平面都没识别出来"的情况兜底。
+    ///
+    /// 取相机朝向在地面上的投影，往前 `distance` 米；地面高度按"手机举在眼前、
+    /// 离地 `eyeDrop` 米"估算。这不是射线命中，所以只在自动落位里用，界面要说明是估算。
+    public static func estimatedGroundPoint(cameraTransform: simd_float4x4,
+                                            distance: Float = 1.2,
+                                            eyeDrop: Float = 1.35) -> SIMD3<Float> {
+        let position = SIMD3<Float>(cameraTransform.columns.3.x,
+                                    cameraTransform.columns.3.y,
+                                    cameraTransform.columns.3.z)
+        var forward = -SIMD3<Float>(cameraTransform.columns.2.x, 0,
+                                    cameraTransform.columns.2.z)
+        let length = simd_length(forward)
+        forward = length > 1e-5 ? forward / length : SIMD3<Float>(0, 0, -1)
+        let ground = SIMD3<Float>(position.x, position.y - eyeDrop, position.z)
+        return ground + forward * distance
     }
 
     /// 把公主放到射线命中点。要求实体已装载。
