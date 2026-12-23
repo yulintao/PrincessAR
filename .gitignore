@@ -41,6 +41,9 @@ Thumbs.db
 
 # Delivery staging area (build output, never commit)
 dist/
+# 真机包（CI 产物，11 MB 二进制不进仓库；要就拿 artifact 或现下载）
+*.ipa
+ipa_out/
 
 # CI log artifacts downloaded locally
 ci-logs/

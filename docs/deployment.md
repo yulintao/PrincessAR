@@ -48,7 +48,37 @@ Copy-Item assets\export\princess.usdz ios\PrincessAR\Resources\ -Force
 - 产物：
   - `princessar-xcode-logs`：`xcodebuild-build.log`、`xcodebuild-test.log`
   - `princessar-simulator-app`：`PrincessAR-simulator.zip`（约 16.0 MB，run 50711031637）
-- 签名：**当前没有任何签名 secret**，全程 `CODE_SIGNING_ALLOWED=NO`。所以 CI 只能产出"模拟器可装"的 `.app`，装不了真机——这是事实，不是待办。
+- 签名：**当前没有任何签名 secret**，全程 `CODE_SIGNING_ALLOWED=NO`。CI 产出的模拟器 `.app` 只能装在模拟器；
+  真机包见 4.2（未签名 `.ipa`，需要你自己重签才能装）。
+
+## 4.2 真机包（未签名 `.ipa`）
+
+CI 新增一步 `Archive for device (unsigned .ipa)`：`xcodebuild archive -configuration Release -sdk iphoneos
+-destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO`，
+然后把 `Products/Applications/PrincessAR.app` 塞进 `Payload/` 打成 `.ipa`。
+产物：`princessar-iphoneos-ipa`（`PrincessAR-unsigned.ipa`，约 11.8 MB，首次绿为 run `51248945321`）。
+
+**它是什么**：iPhoneOS（arm64）Release 构建的完整 app 包，`Info.plist`、二进制、`Assets.car`、
+5 个 `.usdz`（含 10.7 MB 全精度资产与 4.6 MB 预览资产）、主题 `wav` 都在里面。
+**它不是什么**：没有签名，装进真机前必须用它自己的开发者证书重签；CI 也没有设备，所以
+"真机 AR / 真机语音 / 端侧大模型"仍然零验收。
+
+重签与安装（任选一种，都需要你自己的 Apple ID 或企业证书）：
+
+```bash
+# A. 有 Mac + 开发者账号：Xcode 直接打开工程，选你的 Team，Run 到真机（最省事）
+cd ios && xcodegen generate && open PrincessAR.xcodeproj
+
+# B. 只有未签名 ipa + Mac：用 Xcode 的自动签名重签（示例，需替换 Team ID）
+#    或者用 Sideloadly / AltStore / SideStore 这类工具输入 Apple ID 让它代签
+gh run download <run-id> -n princessar-iphoneos-ipa -D dist   # 得到 PrincessAR-unsigned.ipa
+
+# C. 校验包内容（不需要 Mac）
+unzip -l dist/PrincessAR-unsigned.ipa | head -20
+```
+
+装到真机后，第一件事按 §5 的真机清单跑：AR 平面检测、语音权限与五种指令、三套换装、
+端侧大模型回答是否真的走 Foundation Models。
 
 ## 4.1 拿到 CI 的模拟器包并运行
 

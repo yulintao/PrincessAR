@@ -1749,3 +1749,29 @@ HUD 加了「语音」按钮（在听时变成 `mic.fill`、标签变「在听�
 头顶冰冠体量是原模型造型，调参改不了；胸腔以上仍有少量飘起的碎面（模型原有挂件）。
 这三条要么换模型，要么上真贴图管线（Blender 的 USDZ 导出保不住 PNG，得改用 OpenUSD/pxr 直接打包）。
 
+补充一条查证结果：`assets/source/princess/Anastasia.pmx` 里 21 个贴图条目全是**外部路径**
+（`tex\颜.png`、`tex\目.png`、`spa\Pupil_Mask.png` …），仓库里、本机硬盘上都没有这些文件
+（`Get-ChildItem -Recurse -Filter 颜.png` 无命中）。也就是说"脸部平色"不是打包丢了贴图，
+而是**贴图源本来就没随模型一起拿到**。想上真脸，必须先补齐这套贴图，否则做再多管线也只是空跑。
+
+### 19. 交付物从"模拟器包"升级成"真机包（未签名 .ipa）"
+
+前 18 节的交付物一直是 `PrincessAR-simulator.zip`（`.app`，只能装模拟器）。用户要的是"能装起来跑"，
+所以 CI 加了真机归档：
+
+- 新增 step `Archive for device (unsigned .ipa)`：`xcodebuild archive -configuration Release -sdk iphoneos
+  -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO`，
+  再把 `Products/Applications/PrincessAR.app` 打进 `Payload/` 打 zip。
+- 断言仍是"日志里出现 `ARCHIVE SUCCEEDED`"，不靠退出码猜；失败即红。
+- 新增 artifact `princessar-iphoneos-ipa`；`xcodebuild-archive.log` 也并入日志 artifact。
+
+**证据**：run `51248945321`（`d684f88`，attempt 3，前两次都是排队 `cancelled`）四步全绿。
+包已下载校验：11.8 MB，14 个条目，含 `Info.plist`、`PrincessAR` 二进制（628 KB）、`Assets.car`、
+`PrincessAnastasia.usdz`（10.76 MB）、`PrincessAnastasiaPreview.usdz`（4.64 MB，本轮新资产）、
+`PrincessAnastasiaIdle/Walk.usdz`、`Carriage.usdz`、`ice_princess_theme.wav`。
+
+**边界（别当成"已上架"）**：包是 arm64 Release，但**没有签名**，真机安装前必须用你自己的
+Apple ID / 企业证书重签（或在 Mac 上用 Xcode 选 Team 直接 Run）。CI 无设备，真机 AR / 语音 /
+端侧大模型仍然零验收。重签步骤写进了 `docs/deployment.md` §4.2。
+
+
