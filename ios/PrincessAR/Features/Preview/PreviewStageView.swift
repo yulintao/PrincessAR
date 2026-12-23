@@ -312,7 +312,7 @@ enum PreviewStageBuilder {
                     let slot = PreviewPalette.slots[index % PreviewPalette.slots.count]
                     // 收起来的配饰不换色，直接压成 alpha 0：地台阴影同理，
                     // 半透明颜色在 iOS 17 上是会真的混合的，贴图 alpha 才不会。
-                    if layout.isHidden(CostumeTheme.part(forSlotNamed: slot.name)) {
+                    if let part = CostumeTheme.part(forSlotNamed: slot.name), layout.isHidden(part) {
                         return invisibleMaterial()
                     }
                     var material = SimpleMaterial(color: theme.slotColor(name: slot.name, index: index),
