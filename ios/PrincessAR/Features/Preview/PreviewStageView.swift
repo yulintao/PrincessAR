@@ -328,24 +328,30 @@ enum PreviewStageBuilder {
         if var model = entity.components[ModelComponent.self] {
             let slots = materialSlotCount(model.mesh)
             if slots > 0 {
+                // 真机 AR 走全精度资产（34 个子集），预览舞台走低模（33 个），
+                // 两张表的顺序不同：拿预览表的下标去认 AR 的名字，从第 12 个
+                // 子集起整体错位，换装就会把裙边涂成皮肤色。按数量先选表。
+                let slotNames: [String] = slots == ARSubsetPalette.names.count
+                    ? ARSubsetPalette.names
+                    : PreviewPalette.slots.map { $0.name }
                 // 不管资产自带几颗材质，一律按调色表重铺：资产本身几乎单色，
                 // 直接用就是"一团白"，看不出裙/披风/饰件的层次。
                 // 子集名按最长前缀认部位，换装时只换颜色、不换网格，所以是瞬时的。
                 // 显式写 RealityKit.Material：裸 `Material` 在这个文件里会因为
                 // 别的同名类型而 ambiguous（CI 已经这么红过一次）。
                 model.materials = (0..<slots).map { index -> RealityKit.Material in
-                    let slot = PreviewPalette.slots[index % PreviewPalette.slots.count]
-                    let part = CostumeTheme.part(forSlotNamed: slot.name)
+                    let slotName = slotNames[index % slotNames.count]
+                    let part = CostumeTheme.part(forSlotNamed: slotName)
                     // 收起来的配饰不换色，直接压成 alpha 0：地台阴影同理，
                     // 半透明颜色在 iOS 17 上是会真的混合的，贴图 alpha 才不会。
                     if let part, layout.isHidden(part) {
                         return invisibleMaterial()
                     }
-                    let color = theme.slotColor(name: slot.name, index: index)
+                    let color = theme.slotColor(name: slotName, index: index)
                     // 颜色之外再给部位一份"手感"：虹膜的低粗糙金属、眼神光的不受光直出。
                     // 没有贴图的模型上，这一层比颜色更能救眼睛。
                     let sheen = part.map { theme.sheen(for: $0) }
-                        ?? (metallic: false, roughness: Float(slot.roughness), unlit: false)
+                        ?? (metallic: false, roughness: 0.55, unlit: false)
                     // 眼神光用 UnlitMaterial：不受光照、颜色满值直出，在暗虹膜旁边就是一枚亮点。
                     // 别指望 SimpleMaterial 写自发光——它连 emissiveColor 都没有（编译期就报 no member）。
                     if sheen.unlit {
