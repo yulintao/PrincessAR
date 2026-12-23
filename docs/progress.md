@@ -1775,3 +1775,34 @@ Apple ID / 企业证书重签（或在 Mac 上用 Xcode 选 Team 直接 Run）�
 端侧大模型仍然零验收。重签步骤写进了 `docs/deployment.md` §4.2。
 
 
+
+### 20. 内购：四个商品的目录 + 说实话的商店面板
+
+App 本体免费、四个内购/订阅商品（年度订阅中国大陆档位 ¥198）是早就定下的产品要求，
+但一直到第 19 节为止代码里连 `StoreKit` 都没 import。这节补上，并且刻意不做"假成功"：
+
+- `Core/Store/StoreCatalog.swift`：商品 ID 统一新前缀 `com.princessar.app.`，共四个——
+  `pro.full`（一次买断）、`costume.pack`（服饰扩展包）、`sub.monthly`、`sub.yearly`（自动续订）。
+  目录里只声明"卖什么"，`placeholderPrice` 仅用于查不到商品时占位，界面必须同时标"价格待确认"。
+- `Core/Store/PurchaseCenter.swift`：拆成 `StoreFront` 协议 + `StoreKitFront`（StoreKit 2）+
+  `PurchaseCenter` 状态机。`purchase` 的五种结果（成功 / 取消 / 待确认 / 失败 / 校验未通过）
+  全部翻译成中文句子，取消必须明确写"没有扣费"。
+- **`catalogMissing` 是这节的核心设计**：CI 与本地都没有 App Store Connect 商品，
+  `Product.products(for:)` 必然返回空。如果把空当成"还在加载"，用户会永远看到转圈；
+  所以查到 0 个商品时直接进入"价格待确认 + 商品还没创建"的实话态。
+- `UI/ShopSheetView.swift`：列表四行（名称 / 说明 / 价格 / 已拥有或购买按钮）+ 恢复购买 +
+  一行声明"当前版本三套配色与全部动作都不需要购买"。HUD 入口做成细胶囊"商店 · 4 个内购"，
+  不跟舞蹈抢主操作位；sheet 挂在状态条那一层，避开"同一视图叠两个 sheet 只有最后一个能弹"。
+- 测试：`StoreCatalogTests`（四个商品 / 前缀 / 年订阅 ¥198 与占位价一致 / 类型）；
+  `PurchaseCenterTests` 用 `FakeStoreFront` 把五种购买结果与恢复购买、未知商品全跑一遍。
+  UI 测试 `testShopSheetListsTheFourProducts` 打开面板、断言四个商品名都在、截 `ui-18-shop`。
+
+### 20.1 加了一道"画面里到底有没有人"的守门断言
+
+第 1–17 节踩过最贵的一个坑是：舞台、背幕、地台全渲染成功、截图有亮度有颜色，
+但公主本身因为材质引用断裂整块不画。当时的 CI 校验只看"中央不是黑的"，完全拦不住这种情况。
+
+`Verify the screenshots are real frames` 新增第六条：对 `ui-11`、`ui-15/16/17` 四张舞台帧，
+取中央 56%×52% 区域，统计 **亮度 ≥110 的像素占比**，要求 ≥0.8%。背景与背幕压在 90 以下，
+主体（皮肤、白裙、冰蓝）远高于 110，所以这条断言等价于"人真的在画面里"，而不是"舞台亮了"。
+阈值定得保守（实测占比远高于 0.8%），是为了不让后续换配色时误伤。
