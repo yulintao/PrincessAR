@@ -13,6 +13,7 @@
 //
 
 import Foundation
+import simd
 
 /// 一帧马车姿态。所有量都是"相对停车点"的本地量。
 public struct CarriagePose: Equatable, Sendable {
@@ -44,11 +45,16 @@ public struct CarriagePose: Equatable, Sendable {
 /// 入场参数。默认值与 `EntranceTimeline` 的阶段时长无关——这里只管"走多远、
 /// 转多少"，时长由状态机决定，两者改动互不影响。
 public struct CarriageGeometry: Equatable, Sendable {
-    /// 从停车点到起始点的行驶距离（米）。
-    public var travelDistance: Float
+    /// 入场起点相对公主的横向偏移（米，−X 是从左边进场）。
+    public var travelStartX: Float
+    /// 入场起点相对公主的纵向偏移（米）。**必须是负值**：车从公主身后远处绕过来，
+    /// 一旦取正值，停车点会落在相机前方，车会贴着镜头横穿（粉紫糊屏）。
+    public var travelStartZ: Float
     /// 停车时相对公主的横向偏移（米，+X 是公主左侧）。
     public var parkOffsetX: Float
-    /// 停车点相对公主的纵向偏移（米，−Y 是公主前方）。
+    /// 停车点相对公主的纵向偏移（米，负值=比公主更靠里）。
+    public var parkOffsetZ: Float
+    /// 停车点离地抬升（米）。车轮半径 0.34，车身抬高一点才不被地面切。
     public var parkOffsetY: Float
     public var wheelRadius: Float
     /// 车门全开角度（弧度，取正值，应用时取负）。
@@ -69,8 +75,10 @@ public struct CarriageGeometry: Equatable, Sendable {
     /// 亮到最满时灯笼放大的比例（1.05 = 大 5%）。灯芯亮起来会显得更"鼓"。
     public var lanternScaleDepth: Float
 
-    public init(travelDistance: Float = 5.0,
-                parkOffsetX: Float = 1.35,
+    public init(travelStartX: Float = -4.60,
+                travelStartZ: Float = -2.90,
+                parkOffsetX: Float = 1.15,
+                parkOffsetZ: Float = -0.55,
                 parkOffsetY: Float = 0.15,
                 wheelRadius: Float = 0.34,
                 doorOpenAngle: Float = 110 * .pi / 180,
@@ -82,8 +90,10 @@ public struct CarriageGeometry: Equatable, Sendable {
                 lanternPulsePeriod: Float = 3.2,
                 lanternPhaseOffset: Float = 0.9,
                 lanternScaleDepth: Float = 0.05) {
-        self.travelDistance = travelDistance
+        self.travelStartX = travelStartX
+        self.travelStartZ = travelStartZ
         self.parkOffsetX = parkOffsetX
+        self.parkOffsetZ = parkOffsetZ
         self.parkOffsetY = parkOffsetY
         self.wheelRadius = wheelRadius
         self.doorOpenAngle = doorOpenAngle
@@ -95,6 +105,12 @@ public struct CarriageGeometry: Equatable, Sendable {
         self.lanternPulsePeriod = lanternPulsePeriod
         self.lanternPhaseOffset = lanternPhaseOffset
         self.lanternScaleDepth = lanternScaleDepth
+    }
+
+    /// 弧形车道的实际长度（起终点直线距离，够用于轮转角和步态）。
+    public var pathLength: Float {
+        simd_distance(SIMD2<Float>(travelStartX, travelStartZ),
+                      SIMD2<Float>(parkOffsetX, parkOffsetZ))
     }
 
     public static let blockout = CarriageGeometry()
@@ -182,11 +198,16 @@ public enum CarriageMotion {
                             geometry: CarriageGeometry = .blockout,
                             speed: Float = 0) -> CarriagePose {
         let travelled = travelledFraction(phase: phase, progress: progress)
-        let offset = SIMD3<Float>(-(1 - travelled) * geometry.travelDistance,
-                                  geometry.parkOffsetY,
-                                  geometry.parkOffsetX)
+        // 弧形进场：横向按缓动直插；纵向用正弦曲线，前段贴着远处走、末段才并到停车位。
+        // 两条曲线节奏不同，路径就是弯的——而且全程 z 都留在公主身后，绝不经过相机平面。
+        let lateral = geometry.travelStartX
+            + (geometry.parkOffsetX - geometry.travelStartX) * travelled
+        let depthFactor = sin(travelled * .pi / 2)
+        let depth = geometry.travelStartZ
+            + (geometry.parkOffsetZ - geometry.travelStartZ) * depthFactor
+        let offset = SIMD3<Float>(lateral, geometry.parkOffsetY, depth)
         // 车轮转角 = 行程 / 半径。倒车（被打断回起点）时同样按时长连续变化。
-        let distance = travelled * geometry.travelDistance
+        let distance = travelled * geometry.pathLength
         let spin = distance / max(geometry.wheelRadius, 0.01)
         let angle = doorAngle(phase: phase, progress: progress, geometry: geometry)
         let parked = travelled >= 1.0 && phase != .aborted
@@ -204,6 +225,8 @@ public enum CarriageMotion {
         let p = min(max(progress, 0), 1)
         // 先慢后快再收住，接近人走路起步/收步的节奏。
         let eased = p * p * (3 - 2 * p)
-        return SIMD3<Float>(-geometry.parkOffsetX * (1 - eased), 0, 0)
+        // 从车门（车的停车点，在她左侧偏后）斜走到她自己的站位：横向和纵深同时归零。
+        return SIMD3<Float>(geometry.parkOffsetX * (1 - eased), 0,
+                            geometry.parkOffsetZ * (1 - eased))
     }
 }

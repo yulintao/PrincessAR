@@ -2000,3 +2000,29 @@ CI 全绿与截图核对见下一节记录。
 - 估算算法抽成纯函数 `estimatedGroundPoint(cameraTransform:distance:eyeDrop:)`，
   新增 `ARPlacementEstimateTests` 三条：朝 -Z 的落点、手机垂直朝地时退化不能出 NaN、
   默认距离要在 0.8–2.0 m 之间（太近顶镜头、太远小成一个点）。
+
+### 25. 马车不再横穿镜头：弧形进场 + 几何守卫
+
+`ui-23` 那一帧整屏粉紫，是马车车身贴着相机横过去，不是渲染错误。原因很具体：
+`pose` 的偏移三元组是 `(-(1-t)*travelDistance, parkOffsetY, parkOffsetX)`——
+**`parkOffsetX` 被当成了深度用**。停车点世界坐标 = 公主站位 (0,0,−2.0) + 1.35 = −0.65，
+而相机在 z=0.15，车就停在镜头前 0.8 m，再从 x=−5 一路扫过镜头平面。
+
+改成"从她身后左侧绕过、弧线并入停车位"：
+
+- `CarriageGeometry` 去掉 `travelDistance`，换成有明确方向的量：
+  `travelStartX −4.60`、`travelStartZ −2.90`（起点在她身后偏左）、
+  `parkOffsetX 1.15`（停在她左侧）、`parkOffsetZ −0.55`（比她还靠里 0.55 m）；
+- `pose` 里横向按缓动直插、纵向走 `sin(t·π/2)`，两条曲线节奏不同 → 路径本身就是弯的；
+- 行程长度改用 `pathLength`（起终点直线距离 6.21 m），轮转角、马匹步态继续由它推；
+- `exitOffset` 同步改成从车门（她左侧偏后）斜走到她站位，横向和纵深一起归零。
+
+新增守卫（`CarriageMotionTests`）：
+
+- `testCarriageNeverCrossesTheCameraPlane`：按真实公主站位与相机位，逐帧算世界坐标，
+  51 帧 × 2 个行驶阶段 + 3 个静止阶段，最近距离必须 > 1.5 m（实测最近约 3.06 m）；
+- `testApproachPathCurvesInsteadOfSlidingStraight`：横向必须等于线性缓动值、
+  纵向必须明显偏离线性——否则就不是"拐进来"而是"斜着平移"。
+
+一并对齐已有断言：起点取 `travelStartX/Z`、到站取 `parkOffsetX/Z`、
+行程与轮转角取 `pathLength`、下车起点取 `parkOffsetX/Z` 并同时单调收敛。

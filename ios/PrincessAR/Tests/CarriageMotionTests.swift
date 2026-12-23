@@ -46,17 +46,19 @@ final class CarriageMotionTests: XCTestCase {
 
     func testPoseStartsFarAndEndsParked() {
         let start = CarriageMotion.pose(phase: .carriageApproaching, progress: 0, geometry: geometry)
-        XCTAssertEqual(start.offset.x, -geometry.travelDistance, accuracy: 1e-5)
-        XCTAssertEqual(start.offset.z, geometry.parkOffsetX, accuracy: 1e-5)
+        XCTAssertEqual(start.offset.x, geometry.travelStartX, accuracy: 1e-5)
+        XCTAssertEqual(start.offset.z, geometry.travelStartZ, accuracy: 1e-5)
         XCTAssertFalse(start.isParked)
 
         let parked = CarriageMotion.pose(phase: .carriageStopping, progress: 1, geometry: geometry)
-        XCTAssertEqual(parked.offset.x, 0, accuracy: 1e-5, "到站后必须正好停在停车点")
+        XCTAssertEqual(parked.offset.x, geometry.parkOffsetX, accuracy: 1e-5,
+                       "到站后必须正好停在停车点")
+        XCTAssertEqual(parked.offset.z, geometry.parkOffsetZ, accuracy: 1e-5)
         XCTAssertTrue(parked.isParked)
-        XCTAssertEqual(parked.distance, geometry.travelDistance, accuracy: 1e-4,
-                       "到站时累计行程正好等于行驶距离")
+        XCTAssertEqual(parked.distance, geometry.pathLength, accuracy: 1e-4,
+                       "到站时累计行程正好等于弧形车道长度")
         XCTAssertEqual(parked.wheelSpin,
-                       geometry.travelDistance / geometry.wheelRadius, accuracy: 1e-4,
+                       geometry.pathLength / geometry.wheelRadius, accuracy: 1e-4,
                        "车轮累计转角 = 行程 / 半径")
     }
 
@@ -65,7 +67,7 @@ final class CarriageMotionTests: XCTestCase {
                                            geometry: geometry).wheelSpin, 0)
         let parked = CarriageMotion.pose(phase: .princessArrived, progress: 1, geometry: geometry)
         XCTAssertEqual(parked.wheelSpin,
-                       geometry.travelDistance / geometry.wheelRadius, accuracy: 1e-4)
+                       geometry.pathLength / geometry.wheelRadius, accuracy: 1e-4)
     }
 
     func testDoorOpensOnlyAfterStopping() {
@@ -89,19 +91,61 @@ final class CarriageMotionTests: XCTestCase {
 
     func testExitOffsetStartsAtDoorAndEndsAtHome() {
         let atDoor = CarriageMotion.exitOffset(progress: 0, geometry: geometry)
-        XCTAssertEqual(atDoor.x, -geometry.parkOffsetX, accuracy: 1e-5)
+        XCTAssertEqual(atDoor.x, geometry.parkOffsetX, accuracy: 1e-5, "起点在车门（车的停车点）")
+        XCTAssertEqual(atDoor.z, geometry.parkOffsetZ, accuracy: 1e-5)
         let atHome = CarriageMotion.exitOffset(progress: 1, geometry: geometry)
         XCTAssertEqual(simd_length(atHome), 0, accuracy: 1e-5,
                        "阶段结束偏移必须归零，否则公主会站歪")
 
-        var last: Float = atDoor.x
+        var lastX: Float = atDoor.x
+        var lastZ: Float = atDoor.z
         for step in 0...10 {
-            let x = CarriageMotion.exitOffset(progress: Float(step) / 10, geometry: geometry).x
-            XCTAssertGreaterThanOrEqual(x, last, "下车位移必须单调向站位靠拢")
-            last = x
+            let offset = CarriageMotion.exitOffset(progress: Float(step) / 10, geometry: geometry)
+            XCTAssertLessThanOrEqual(offset.x, lastX + 1e-6, "下车位移必须单调向站位靠拢")
+            XCTAssertGreaterThanOrEqual(offset.z, lastZ - 1e-6, "纵深也要单调回到原位")
+            lastX = offset.x
+            lastZ = offset.z
         }
     }
 
+
+    /// 一条线：**马车全程都不许靠近相机平面**。
+    /// 上一轮 ui-23 整屏被粉紫色糊住，就是停车点被放在相机前方 0.8 m、车身横穿镜头。
+    /// 这里按"公主站位 (0,0,−2.0)、相机 (0,1.02,0.15)"逐帧算世界坐标，
+    /// 任何一个入场阶段、任何一个进度，车都得离镜头至少 1.5 m。
+    func testCarriageNeverCrossesTheCameraPlane() {
+        let home = SIMD3<Float>(0, 0, -2.0)
+        let camera = SIMD3<Float>(0, 1.02, 0.15)
+        let phases: [EntrancePhase] = [.carriageApproaching, .carriageStopping]
+        var closest: Float = .greatestFiniteMagnitude
+        for phase in phases {
+            for step in 0...50 {
+                let pose = CarriageMotion.pose(phase: phase,
+                                               progress: Float(step) / 50,
+                                               geometry: geometry)
+                let world = home + pose.offset
+                closest = min(closest, simd_distance(world, camera))
+            }
+        }
+        for phase in [EntrancePhase.doorOpening, .princessExiting, .princessArrived] {
+            let pose = CarriageMotion.pose(phase: phase, progress: 1, geometry: geometry)
+            closest = min(closest, simd_distance(home + pose.offset, camera))
+        }
+        XCTAssertGreaterThan(closest, 1.5,
+                             "马车离镜头最近只有 \(closest) m，会整车糊在画面上")
+    }
+
+    /// 路径必须是弯的：横向线性、纵向正弦，中途不能是一条直线。
+    func testApproachPathCurvesInsteadOfSlidingStraight() {
+        let early = CarriageMotion.pose(phase: .carriageApproaching, progress: 0.25, geometry: geometry)
+        let straightX = geometry.travelStartX
+            + (geometry.parkOffsetX - geometry.travelStartX) * 0.75 * CarriageMotion.easeOut(0.25)
+        let straightZ = geometry.travelStartZ
+            + (geometry.parkOffsetZ - geometry.travelStartZ) * 0.75 * CarriageMotion.easeOut(0.25)
+        XCTAssertEqual(early.offset.x, straightX, accuracy: 1e-4)
+        XCTAssertNotEqual(early.offset.z, straightZ, accuracy: 1e-3,
+                          "纵向如果也按线性缓动，车就是斜着平移，不是拐进来")
+    }
     func testSuspensionIsStillWhenParkedAndBobsOnlyDownwards() {
         // 停稳：速度 0 → 车厢既不沉也不晃。这条最要紧——相位取自车轮转角，
         // 若把"增益"也算进相位，车停住时车厢会卡在"半沉"的姿势上。
