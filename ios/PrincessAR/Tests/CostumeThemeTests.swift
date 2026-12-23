@@ -95,15 +95,20 @@ final class CostumeThemeTests: XCTestCase {
     func testEyeHighlightIsBrighterThanTheIrisAndSelfLit() {
         // 眼睛好不好看不只是颜色：虹膜靠低粗糙金属接住主光，眼神光靠自发光，
         // 这两项没有贴图也能让眼睛"活"起来，所以必须锁住。
+        // 三套配色都要有真正的明暗差：差 0.01 在屏幕上看不出来，
+        // 亮度和差不到 1.9 等于没有高光（上一轮就是 2.93 vs 2.94 卡在这条线上）。
+        for theme in CostumeTheme.allCases {
+            let highlight = theme.slotColor(name: "目光_flat", index: 6)
+            let iris = theme.slotColor(name: "目_flat", index: 5)
+            var hr: CGFloat = 0, hg: CGFloat = 0, hb: CGFloat = 0, ha: CGFloat = 0
+            var ir2: CGFloat = 0, ig2: CGFloat = 0, ib2: CGFloat = 0, ia2: CGFloat = 0
+            highlight.getRed(&hr, green: &hg, blue: &hb, alpha: &ha)
+            iris.getRed(&ir2, green: &ig2, blue: &ib2, alpha: &ia2)
+            XCTAssertGreaterThan(hr + hg + hb, ir2 + ig2 + ib2 + 1.9,
+                                 "\(theme.displayName) 的眼神光太暗，那点高光会被虹膜吃掉")
+        }
+
         let ice = CostumeTheme.iceRealm
-        let highlight = ice.slotColor(name: "目光_flat", index: 6)
-        let iris = ice.slotColor(name: "目_flat", index: 5)
-        var hr: CGFloat = 0, hg: CGFloat = 0, hb: CGFloat = 0, ha: CGFloat = 0
-        var ir2: CGFloat = 0, ig2: CGFloat = 0, ib2: CGFloat = 0, ia2: CGFloat = 0
-        highlight.getRed(&hr, green: &hg, blue: &hb, alpha: &ha)
-        iris.getRed(&ir2, green: &ig2, blue: &ib2, alpha: &ia2)
-        XCTAssertGreaterThan(hr + hg + hb, ir2 + ig2 + ib2 + 1.5,
-                             "眼神光比虹膜亮不了多少，那点高光会被吃掉")
 
         let irisSheen = ice.sheen(for: .iris)
         XCTAssertTrue(irisSheen.metallic, "虹膜要有一点金属感，才能接住主光形成高光点")
