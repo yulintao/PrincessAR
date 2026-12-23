@@ -74,6 +74,10 @@ public struct CarriageGeometry: Equatable, Sendable {
     public var lanternPhaseOffset: Float
     /// 亮到最满时灯笼放大的比例（1.05 = 大 5%）。灯芯亮起来会显得更"鼓"。
     public var lanternScaleDepth: Float
+    /// 车身朝向（绕竖直轴的偏航角）。模型里马在 +Y 侧（车头），Blender→USD 后
+    /// 车头指向 **−Z**；而进场是沿 **+X** 走，不转就是"横着挪进来"。
+    /// −90° 正好把车头掰到 +X，车轮、缰绳、马头才朝着前进方向。
+    public var facingYaw: Float
 
     public init(travelStartX: Float = -4.60,
                 travelStartZ: Float = -2.90,
@@ -89,7 +93,8 @@ public struct CarriageGeometry: Equatable, Sendable {
                 suspensionSpeedReference: Float = 1.4,
                 lanternPulsePeriod: Float = 3.2,
                 lanternPhaseOffset: Float = 0.9,
-                lanternScaleDepth: Float = 0.05) {
+                lanternScaleDepth: Float = 0.05,
+                facingYaw: Float = -Float.pi / 2) {
         self.travelStartX = travelStartX
         self.travelStartZ = travelStartZ
         self.parkOffsetX = parkOffsetX
@@ -105,6 +110,7 @@ public struct CarriageGeometry: Equatable, Sendable {
         self.lanternPulsePeriod = lanternPulsePeriod
         self.lanternPhaseOffset = lanternPhaseOffset
         self.lanternScaleDepth = lanternScaleDepth
+        self.facingYaw = facingYaw
     }
 
     /// 弧形车道的实际长度（起终点直线距离，够用于轮转角和步态）。

@@ -174,9 +174,17 @@ public final class CarriageController {
 
     /// 应用一帧姿态。`origin` 是停车点在父坐标系里的位置。
     /// `horse` 默认是静止姿态，所以只想摆马车时不必传。
+    /// 车身朝向只需设一次，但放在 apply 里更稳：每次入场都会重新摆正，
+    /// 不依赖 load 的顺序，也不会被手势改掉。
+    private func applyFacing() {
+        guard let root, geometry.facingYaw != 0 else { return }
+        root.orientation = simd_quatf(angle: geometry.facingYaw, axis: [0, 1, 0])
+    }
+
     public func apply(_ pose: CarriagePose, horse: HorsePose = .rest,
                       origin: SIMD3<Float> = .zero) {
         guard let root else { return }
+        applyFacing()
         root.position = origin + pose.offset
 
         for node in CarriageNode.allCases where node.spins {

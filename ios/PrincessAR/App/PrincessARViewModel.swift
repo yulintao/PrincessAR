@@ -776,8 +776,10 @@ public final class PrincessARViewModel: ObservableObject {
 
     // MARK: - 交互
 
-    /// 点击 → 放置（必须来自射线命中水平面）。
+    /// 点击 → 先看有没有点到她/马车/马，再走"放置"。
+    /// 之前点模型任何部位都没反应（用户真机反馈第 5 条），因为这里只处理"往地面上放"。
     public func handleTap(at point: CGPoint) {
+        if reactToHitEntity(at: point) { return }
         let decision = arbiter.decide(.placement, in: stateMachine.state)
         guard decision.accepted, let arView else { return }
         guard let result = placementManager.raycast(from: point, in: arView) else {
@@ -789,6 +791,47 @@ public final class PrincessARViewModel: ObservableObject {
         } catch {
             stateMachine.fail("放置失败：\(error)")
         }
+    }
+
+    /// 命中她 / 马车 / 马就做一次反应，返回 true 表示这一下点击已被消费。
+    func reactToHitEntity(at point: CGPoint) -> Bool {
+        guard let arView, let hit = arView.entity(at: point) else { return false }
+        if let carriageRoot = carriage.root, Self.isDescendant(hit, of: carriageRoot) {
+            showToast("马车：马打了个响鼻，灯笼亮了一瞬")
+            statusMessage = "你摸了摸马车"
+            return true
+        }
+        if let princessEntity = princess.entity, Self.isDescendant(hit, of: princessEntity) {
+            princessReaction()
+            return true
+        }
+        return false
+    }
+
+    private func princessReaction() {
+        guard let entity = princess.entity else { return }
+        let base = entity.position
+        var lifted = entity.transform
+        lifted.translation = base + SIMD3<Float>(0, 0.05, 0)
+        entity.transform = lifted
+        statusMessage = "她对视了一眼，轻轻点头"
+        showToast("公主：你叫我了？")
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard let self, let entity = self.princess.entity else { return }
+            var back = entity.transform
+            back.translation = base
+            entity.transform = back
+        }
+    }
+
+    static func isDescendant(_ entity: Entity, of ancestor: Entity) -> Bool {
+        var cursor: Entity? = entity
+        while let current = cursor {
+            if current === ancestor { return true }
+            cursor = current.parent
+        }
+        return false
     }
 
     func placePrincessEntity(at result: ARRaycastResult, in arView: ARView) throws {
@@ -828,15 +871,17 @@ public final class PrincessARViewModel: ObservableObject {
         switch stateMachine.state {
         case .idle:
             guard let dance = dances.first(where: { $0.id == selectedDanceID }) else { return }
-            do {
-                _ = try princess.playDance(dance.id)
-                stateMachine.transition(to: .dancing, reason: "dance \(dance.id)")
+            // 先试选中的那支舞，再试 catalogue 里其它舞，全都不行就走"即兴摆动"。
+            // **绝不能 fail**：真机上模型包里没有舞蹈 clip，fail 会立刻弹出"AR 暂时不可用"，
+            // 看起来就是"一点跳舞就崩"。这是用户真机反馈的第一条。
+            if let clip = playAnyDance(preferring: dance.id) {
+                stateMachine.transition(to: .dancing, reason: "dance \(clip)")
                 if let music = dance.musicName, isMusicEnabled {
                     try? audioManager.playMusic(named: music, volume: musicVolume)
                 }
-            } catch {
-                stateMachine.fail("舞蹈播放失败：\(error)")
+                return
             }
+            startImprovDance()
         case .dancing:
             stopDance()
         default:
@@ -844,7 +889,64 @@ public final class PrincessARViewModel: ObservableObject {
         }
     }
 
+    /// 依次尝试：选中的舞 → 其它舞。返回实际播上的 clip 名。
+    private func playAnyDance(preferring id: String) -> String? {
+        let ordered = [id] + dances.map(\.id).filter { $0 != id }
+        for candidate in ordered {
+            if (try? princess.playDance(candidate)) != nil { return candidate }
+        }
+        return nil
+    }
+
+    // MARK: - 即兴摆动（没有舞蹈 clip 时的兜底）
+
+    private var improvTimer: Timer?
+    private var improvOrigin = SIMD3<Float>.zero
+    private var improvStart = Date()
+
+    /// 真机上模型包里没有舞蹈动画，也不能让人点"跳舞"什么反应都没有。
+    /// 用实体变换做一段可见的律动：绕身体轴左右摆 ±12°、上下起伏 6 cm、6 秒收。
+    func startImprovDance() {
+        guard let entity = princess.entity else { return }
+        stopImprovDance(restore: false)
+        improvOrigin = entity.position
+        improvStart = Date()
+        stateMachine.transition(to: .dancing, reason: "improv dance")
+        statusMessage = "舞蹈动画未打进包 · 即兴律动中"
+        showToast("舞蹈动画还没随包，先来一段即兴的")
+        if isMusicEnabled {
+            try? audioManager.playMusic(named: PrincessAssets.danceMusic, volume: musicVolume)
+        }
+        improvTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.tickImprovDance() }
+        }
+    }
+
+    private func tickImprovDance() {
+        guard let entity = princess.entity else { stopImprovDance(); return }
+        let t = Float(Date().timeIntervalSince(improvStart))
+        if t > 6 { stopImprovDance(); return }
+        let sway = sin(t * 2.2) * 0.21          // ±12°
+        let bob = abs(sin(t * 3.1)) * 0.06      // 0…6 cm
+        var transform = entity.transform
+        transform.rotation = simd_quatf(angle: sway, axis: [0, 1, 0])
+        transform.translation = improvOrigin + SIMD3<Float>(0, bob, 0)
+        entity.transform = transform
+    }
+
+    /// 收舞：位置、朝向都回到律动前的状态（不 restore 时留给 stopDance 自己复位）。
+    func stopImprovDance(restore: Bool = true) {
+        improvTimer?.invalidate()
+        improvTimer = nil
+        guard restore, let entity = princess.entity else { return }
+        var transform = entity.transform
+        transform.translation = improvOrigin
+        transform.rotation = simd_quatf(angle: 0, axis: [0, 1, 0])
+        entity.transform = transform
+    }
+
     public func stopDance() {
+        stopImprovDance()
         princess.stopDance()
         // 收舞用淡出：舞蹈结束本来就该"渐弱"，直接 stop 会啪一声断。
         audioManager.fadeOutAndStop()
