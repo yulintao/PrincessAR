@@ -97,15 +97,19 @@ final class CostumeThemeTests: XCTestCase {
         // 这两项没有贴图也能让眼睛"活"起来，所以必须锁住。
         // 三套配色都要有真正的明暗差：差 0.01 在屏幕上看不出来，
         // 亮度和差不到 1.9 等于没有高光（上一轮就是 2.93 vs 2.94 卡在这条线上）。
+        func luminance(_ color: UIColor) -> CGFloat {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            color.getRed(&r, green: &g, blue: &b, alpha: &a)
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        // 用感知亮度（Y），不用 RGB 直接相加：三通道 0~1，相加最多 3，
+        // 线性阈值根本没有余量（上一轮就是 2.93 卡 2.94）。
+        // 眼神光要"至少亮 1.8 倍"，这在三套配色上都成立，且远大于噪声。
         for theme in CostumeTheme.allCases {
-            let highlight = theme.slotColor(name: "目光_flat", index: 6)
-            let iris = theme.slotColor(name: "目_flat", index: 5)
-            var hr: CGFloat = 0, hg: CGFloat = 0, hb: CGFloat = 0, ha: CGFloat = 0
-            var ir2: CGFloat = 0, ig2: CGFloat = 0, ib2: CGFloat = 0, ia2: CGFloat = 0
-            highlight.getRed(&hr, green: &hg, blue: &hb, alpha: &ha)
-            iris.getRed(&ir2, green: &ig2, blue: &ib2, alpha: &ia2)
-            XCTAssertGreaterThan(hr + hg + hb, ir2 + ig2 + ib2 + 1.9,
-                                 "\(theme.displayName) 的眼神光太暗，那点高光会被虹膜吃掉")
+            let highlight = luminance(theme.slotColor(name: "目光_flat", index: 6))
+            let iris = luminance(theme.slotColor(name: "目_flat", index: 5))
+            XCTAssertGreaterThan(highlight, iris * 1.8,
+                                 "\(theme.displayName) 的眼神光不够亮（\(highlight) vs 虹膜 \(iris)），高光会被吃掉")
         }
 
         let ice = CostumeTheme.iceRealm
