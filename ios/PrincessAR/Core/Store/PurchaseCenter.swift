@@ -103,9 +103,13 @@ public final class PurchaseCenter: ObservableObject {
 
     private let front: StoreFront
 
-    public init(front: StoreFront = StoreKitFront()) {
+    public init(front: StoreFront) {
         self.front = front
         self.rows = StoreCatalog.offers.map { Row(offer: $0, price: nil, owned: false) }
+    }
+
+    public convenience init() {
+        self.init(front: StoreKitFront())
     }
 
     public func refresh() async {
@@ -114,8 +118,10 @@ public final class PurchaseCenter: ObservableObject {
 
         var priced = 0
         for index in rows.indices {
-            rows[index].price = await front.displayPrice(for: rows[index].offer.id)
-            if rows[index].price != nil { priced += 1 }
+            let id = rows[index].offer.id
+            let price = await front.displayPrice(for: id)
+            rows[index].price = price
+            if price != nil { priced += 1 }
         }
         let owned = await front.currentEntitlements()
         for index in rows.indices {
