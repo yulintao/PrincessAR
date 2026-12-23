@@ -236,3 +236,22 @@ public enum CarriageMotion {
                             geometry.parkOffsetZ * (1 - eased))
     }
 }
+
+extension CarriageGeometry {
+    /// 车头在世界里指向哪。车身本地朝向是 −Z（Blender 里车头在 +Y），
+    /// `facingYaw` 把它掰到行进方向；这个式子给出的就是"车头真的朝哪"。
+    public var forwardVector: SIMD3<Float> {
+        SIMD3<Float>(-sin(facingYaw), 0, -cos(facingYaw))
+    }
+
+    /// 从停车点往车头方向再走 `metres` 米之后的偏移。
+    /// 用到站后的"再走一段"：用户点一次"驱车"，车马就往车头方向前进一段。
+    public func driveOffset(from parkOffset: SIMD3<Float>, metres: Float) -> SIMD3<Float> {
+        parkOffset + forwardVector * metres
+    }
+
+    /// 走了 `metres` 米之后车轮该转多少弧度（纯滚动，不打滑）。
+    public func wheelSpin(forDistance metres: Float) -> Float {
+        wheelRadius > 0 ? metres / wheelRadius : 0
+    }
+}

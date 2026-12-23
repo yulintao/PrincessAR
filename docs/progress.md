@@ -2094,3 +2094,18 @@ USDZ `9,623,240 B`（原 `10,755,612 B`）。
 
 离线渲帧 `shots/carriage_e.png`（40° 侧前）核对：深蓝车身 + 铜轮辐 + 鞍毯 +
 亮灯灯笼 + 白马，已经是一辆能看的马车。
+## §29 马车"不能操作"：到站后可以再驱一段
+
+入场演完马车就钉在停车点、按钮变灰——用户第 4 条"马车不能操作"指的就是这里。
+补的是**真正的驾驶**，不是再放一次入场动画：
+
+- `CarriageGeometry.forwardVector`：车头在世界里的方向。车身本地朝 −Z，
+  `facingYaw = −π/2` 掰到 +X；方向向量恒归一（另有单测逐 30° 校验）。
+- `driveOffset(from:metres:)`：从停车点沿车头再走 s 米。
+- `wheelSpin(forDistance:) = s / wheelRadius`：纯滚动，轮子不打滑。
+- VM 新增 `driveCarriageForward(metres:)` / `stopCarriageDrive()` / `tickCarriageDrive`：
+  1.4 秒缓入缓出、30 Hz，车厢悬挂与灯笼呼吸跟着走，马腿步态由每帧位移推出。
+- 按钮变三重身份：入场中=打断，已停稳=**驱车**（再点=停车），其余=召唤入场。
+
+单测 `CarriageDriveTests` 5 条（方向、任意 yaw 归一、位移只沿车头、轮子转角、
+缓动单调且末帧正好走完）。真机效果仍待 `.ipa` 验收。

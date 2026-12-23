@@ -180,15 +180,24 @@ public struct RootView: View {
             }
 
             HStack(spacing: 14) {
-                controlButton(systemName: "car.fill", label: "马车") {
+                // 三重身份：入场中=打断；已停稳=驱车（再往前挪一段）；其余=召唤入场。
+                controlButton(systemName: "car.fill",
+                              label: viewModel.isCarriageDriving ? "停车"
+                                  : (viewModel.canDriveCarriage ? "驱车" : "马车")) {
                     if viewModel.state == .entering {
                         viewModel.abortEntrance(reason: "button abort")
+                    } else if viewModel.isCarriageDriving {
+                        viewModel.stopCarriageDrive()
+                    } else if viewModel.canDriveCarriage {
+                        viewModel.driveCarriageForward()
                     } else {
                         viewModel.startEntrance()
                     }
                 }
-                .opacity(viewModel.canStartEntrance || viewModel.state == .entering ? 1 : 0.4)
-                .disabled(!(viewModel.canStartEntrance || viewModel.state == .entering))
+                .opacity(viewModel.canStartEntrance || viewModel.state == .entering
+                         || viewModel.canDriveCarriage || viewModel.isCarriageDriving ? 1 : 0.4)
+                .disabled(!(viewModel.canStartEntrance || viewModel.state == .entering
+                            || viewModel.canDriveCarriage || viewModel.isCarriageDriving))
                 .accessibilityIdentifier("entranceButton")
 
                 // AI 人物交互：设备端模型（iOS 26）可用就直接用，不可用退回脚本，

@@ -1014,6 +1014,8 @@ public final class PrincessARViewModel: ObservableObject {
     public func abortEntrance(reason: String = "user abort") {
         guard entranceMachine.isRunning || entrancePhase == .princessArrived else { return }
         stopEntranceTimer()
+        stopDriveTimer()
+        isCarriageDriving = false
         _ = entranceMachine.abort(reason: reason)
         carriage.setHidden(true)
         updateCarriageScreenProbe(force: true)
@@ -1022,6 +1024,102 @@ public final class PrincessARViewModel: ObservableObject {
         horseSmoother.reset()
         if stateMachine.state == .entering {
             stateMachine.transition(to: .idle, reason: "entrance aborted")
+        }
+    }
+
+    // MARK: - 马车驾驶（到站后还能操作）
+
+    /// 入场演完之后，马车不是"死"在停车点：点一次"驱车"，车马就沿车头方向
+    /// 再走一段，轮子按纯滚动转角、四条腿按实际速度踏。用户反馈第 4 条
+    /// "马车不能操作"指的就是这里——旧版入场一结束按钮就灰了。
+    @Published public private(set) var isCarriageDriving = false
+
+    private var driveTimer: Timer?
+    private var driveElapsed: Float = 0
+    private var driveStartOffset: SIMD3<Float> = .zero
+    private var driveMetres: Float = 0
+    private var driveStartSpin: Float = 0
+    private var driveDuration: Float = 1.4
+
+    /// 只有"车已经停稳、下车完毕"才允许驱车，免得和入场动画抢同一根 Transform。
+    public var canDriveCarriage: Bool {
+        isCarriageLoaded && entrancePhase == .princessArrived && driveTimer == nil
+    }
+
+    public func driveCarriageForward(metres: Float = 1.20) {
+        guard canDriveCarriage else { return }
+        let parked = CarriageMotion.pose(phase: .princessArrived, progress: 1,
+                                         geometry: carriage.geometry)
+        driveStartOffset = parked.offset
+        driveStartSpin = parked.wheelSpin
+        driveMetres = metres
+        driveElapsed = 0
+        isCarriageDriving = true
+        horseSmoother.reset()
+        statusMessage = "马儿起步，车子往前挪了一段"
+        showToast("马车：得儿——驾")
+        startDriveTimer()
+    }
+
+    public func stopCarriageDrive() {
+        guard isCarriageDriving else { return }
+        stopDriveTimer()
+        isCarriageDriving = false
+        statusMessage = "马车停住了"
+    }
+
+    private func startDriveTimer() {
+        stopDriveTimer()
+        let fps: Double = 30
+        let step = 1.0 / fps
+        let timer = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.tickCarriageDrive(delta: step)
+            }
+        }
+        driveTimer = timer
+    }
+
+    private func stopDriveTimer() {
+        driveTimer?.invalidate()
+        driveTimer = nil
+    }
+
+    /// 一帧：缓入缓出走完 `driveMetres`，轮子转角与位移严格对应（不打滑），
+    /// 马的步态由"这一帧走了多远"推出来，停车时自然收步。
+    func tickCarriageDrive(delta: TimeInterval) {
+        guard isCarriageDriving else { stopDriveTimer(); return }
+        driveElapsed += Float(delta)
+        let t = min(1, driveElapsed / max(driveDuration, 0.01))
+        // ease-in-out：起步不"弹"，收尾不"撞"。
+        let eased = t * t * (3 - 2 * t)
+        let metres = driveMetres * eased
+        let previousT = max(0, t - Float(delta) / max(driveDuration, 0.01))
+        let previousMetres = driveMetres * previousT * previousT * (3 - 2 * previousT)
+        let speed = delta > 0 ? max(0, (metres - previousMetres) / Float(delta)) : 0
+        let smoothed = horseSmoother.step(targetSpeed: speed, dt: Float(delta))
+
+        var pose = CarriagePose(offset: carriage.geometry.driveOffset(from: driveStartOffset, metres: metres),
+                                wheelSpin: driveStartSpin + carriage.geometry.wheelSpin(forDistance: metres),
+                                doorAngle: 0,
+                                distance: metres,
+                                isParked: false)
+        let suspension = CarriageMotion.suspension(speed: smoothed, wheelSpin: pose.wheelSpin,
+                                                   geometry: carriage.geometry)
+        pose.bodyLift = suspension.lift
+        pose.bodyRoll = suspension.roll
+        let glow = CarriageMotion.lanternGlow(time: driveElapsed, geometry: carriage.geometry)
+        pose.lanternLeft = glow.left
+        pose.lanternRight = glow.right
+        let horse = HorseGait.pose(distance: metres, speed: smoothed,
+                                   geometry: horseGeometry, time: driveElapsed)
+        carriage.apply(pose, horse: horse, origin: princessHomePosition)
+        updateCarriageScreenProbe()
+
+        if t >= 1 {
+            stopDriveTimer()
+            isCarriageDriving = false
+            statusMessage = "马车停稳了"
         }
     }
 
