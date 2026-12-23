@@ -13,7 +13,10 @@ public final class SceneStateMachine {
     /// 允许的迁移表。修改这里必须同时更新 Tests/SceneStateMachineTests。
     private static let allowed: [SceneState: Set<SceneState>] = [
         .loading: [.detecting, .error],
-        .detecting: [.ready, .loading, .error],
+        // 预览舞台没有"等平面识别"这一步：模型装好就直接落位。
+        // 之前漏了这一条，`detecting → placed` 被拒，状态永远停在 detecting——
+        // 于是"跳舞""马车"两个按钮一直是灰的，而截图里的探针照样写着 idle（假绿灯）。
+        .detecting: [.ready, .placed, .loading, .error],
         .ready: [.placed, .detecting, .error],
         .placed: [.idle, .ready, .detecting, .error],
         .idle: [.dancing, .entering, .placed, .detecting, .error],

@@ -369,7 +369,9 @@ public final class PrincessARViewModel: ObservableObject {
                 // 状态机的回调是异步派发的，预览模式下再显式写一次文案，
                 // 免得截图里"人已经站好了，横幅还写着正在立台"。
                 statusMessage = Self.previewMessage(for: stateMachine.state)
-                stageMark("idle")
+                // 探针必须带上真实状态：之前这里无条件写 "idle"，
+                // 状态机其实停在 detecting，截图里却是一排绿灯，把"按钮全灰"的 bug 藏了好几轮。
+                stageMark("idle@\(stateMachine.state)")
             } catch {
                 stageMark("place:fail")
                 stateMachine.fail("舞台落位失败：\(error)")
@@ -417,11 +419,19 @@ public final class PrincessARViewModel: ObservableObject {
         // 直接把“她到底在不在场景里”记进探针：`scene == nil` 说明被挂到了已移除的锚点上，
         // 那种情况下截图永远等不到人，光看状态机是看不出来的。
         stageMark(entity.scene == nil ? "scene:orphan" : "scene:in")
-        stateMachine.transition(to: .placed, reason: "preview placement")
+        // 迁移被拒时必须报错：静默失败会让 UI 停在"正在立台"，而所有按钮都灰着，
+        // 用户只会觉得"点了没反应"。这里把拒绝原因带进探针并抛出去。
+        guard stateMachine.transition(to: .placed, reason: "preview placement") else {
+            stageMark("place:refused:\(stateMachine.state)")
+            throw PreviewStageError.transitionRefused(from: stateMachine.state, to: .placed)
+        }
         _ = try? princess.playIdle()
         // 动作挂上之后再核对一次材质：播放动作会替换子实体，早查会漏。
         stageMark(PreviewStageBuilder.materialAudit(entity))
-        stateMachine.transition(to: .idle, reason: "idle started")
+        guard stateMachine.transition(to: .idle, reason: "idle started") else {
+            stageMark("idle:refused:\(stateMachine.state)")
+            throw PreviewStageError.transitionRefused(from: stateMachine.state, to: .idle)
+        }
     }
 
     private func registerBuiltInClips() {        // 内建动作走独立的动作 USDZ（模型与动画分离，PROJECT_SPEC §4.2）：

@@ -1846,3 +1846,23 @@ App 本体免费、四个内购/订阅商品（年度订阅中国大陆档位 ¥
 之前马车入场的证据只有"单测全绿"，屏幕上有没马车从来没被证明过。
 新增 `testCarriageEntranceIsActuallyVisible`：等她站好 → 点马车 → 在第 3/7/11 秒各拍一张，
 并断言入场过程不弹错误框。三张帧分别覆盖"还在远处 / 快停住 / 停车开门"。
+### 21.2 马车截图揭出一个真 bug：状态机永远停在 detecting
+
+`ui-21/22/23` 三张入场帧里**没有马车**。查下来不是马车画不出来，而是按钮根本点不动：
+"跳舞"和"马车"始终是灰的。原因在 `SceneStateMachine.allowed`：
+
+- 预览路径的走法是 `loading → detecting → placed → idle`；
+- 但迁移表里 `.detecting` 只允许 `ready / loading / error`，**没有 `.placed`**；
+- 于是 `placePrincessOnStage` 里那句 `transition(to: .placed)` 被静默拒绝，
+  状态停在 `.detecting`，而 `.placed → .idle` 也就不可能发生；
+- 更糟的是 `stageMark("idle")` 是无条件写的，截图探针里一直显示 `idle@8894ms`，
+  看起来一片绿。这就是"假绿灯"的来源——探针在替一个失败的状态机背书。
+
+修复：
+
+- 迁移表加 `.detecting → .placed`（预览舞台没有平面识别这一步，装好就落位）。
+- `placePrincessOnStage` 的两处迁移改成 `guard ... else { stageMark("place:refused:<state>"); throw }`，
+  拒绝就是错误，进 `.error`，横幅会说明白，不再装成"还在立台"。
+- 探针改写 `idle@<真实状态>`，UI 测试判据从 `idle@` 收紧成 `idle@idle`；
+  并要求站好之后**跳舞与马车按钮必须 `isEnabled`**——这条断言就是为了防假绿灯再回来。
+- 新增 `testPreviewPathCanPlaceStraightFromDetecting` 单测守住这条迁移。

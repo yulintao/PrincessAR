@@ -38,6 +38,18 @@ final class SceneStateMachineTests: XCTestCase {
         XCTAssertEqual(machine.state, .loading)
     }
 
+    /// 预览舞台的路：装好模型直接落位，没有"等平面识别"这一步。
+    /// 之前 `detecting → placed` 被拒，状态永远停在 detecting，跳舞/马车按钮全灰，
+    /// 而截图探针又无条件写 "idle"，一个假绿灯把 bug 藏了好几轮。
+    func testPreviewPathCanPlaceStraightFromDetecting() {
+        let machine = SceneStateMachine()
+        XCTAssertTrue(machine.transition(to: .detecting, reason: "preview start"))
+        XCTAssertTrue(machine.transition(to: .placed, reason: "preview placement"))
+        XCTAssertEqual(machine.state, .placed)
+        XCTAssertTrue(machine.transition(to: .idle, reason: "idle started"))
+        XCTAssertEqual(machine.state, .idle)
+    }
+
     func testDancingCannotRepositionDirectly() {
         let machine = SceneStateMachine()
         _ = machine.transition(to: .detecting)

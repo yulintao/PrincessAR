@@ -41,7 +41,7 @@ final class PreviewStageUITests: XCTestCase {
             // `scene:in` 是公主真的挂在场景里（`scene:orphan` 说明被挂到已移除的锚点上，
             // 那种情况下横幅照样写"待机"，但画面里永远没有人）。
             let diag = stageDiag(app)
-            if diag.contains("idle@") && diag.contains("scene:in") {
+            if diag.contains("idle@idle") && diag.contains("scene:in") {
                 reached = true
                 break
             }
@@ -113,7 +113,7 @@ final class PreviewStageUITests: XCTestCase {
         let started = Date()
         var reached = false
         while Date().timeIntervalSince(started) < 150 {
-            if stageDiag(app).contains("idle@") && stageDiag(app).contains("scene:in") {
+            if stageDiag(app).contains("idle@idle") && stageDiag(app).contains("scene:in") {
                 reached = true
                 break
             }
@@ -194,7 +194,7 @@ final class PreviewStageUITests: XCTestCase {
         let started = Date()
         var reached = false
         while Date().timeIntervalSince(started) < 150 {
-            if stageDiag(app).contains("idle@") && stageDiag(app).contains("scene:in") {
+            if stageDiag(app).contains("idle@idle") && stageDiag(app).contains("scene:in") {
                 reached = true
                 break
             }
@@ -234,7 +234,7 @@ final class PreviewStageUITests: XCTestCase {
         let began = Date()
         var reached = false
         while Date().timeIntervalSince(began) < 150 {
-            if stageDiag(app).contains("idle@") && stageDiag(app).contains("scene:in") {
+            if stageDiag(app).contains("idle@idle") && stageDiag(app).contains("scene:in") {
                 reached = true
                 break
             }
@@ -244,6 +244,12 @@ final class PreviewStageUITests: XCTestCase {
 
         let entrance = app.buttons.matching(identifier: "entranceButton").firstMatch
         XCTAssertTrue(entrance.waitForExistence(timeout: 10), "HUD 上应该有马车按钮")
+        // 站好之后按钮必须是能点的：之前状态机停在 detecting，按钮全灰，
+        // 点下去什么都不发生，而旧截图里探针照样写 idle——这条就是补那个假绿灯。
+        XCTAssertTrue(entrance.isEnabled,
+                      "站好了马车按钮还是灰的：状态 \(statusLabel(app))")
+        XCTAssertTrue(app.buttons.matching(identifier: "danceButton").firstMatch.isEnabled,
+                      "站好了跳舞按钮还是灰的：状态 \(statusLabel(app))")
         entrance.tap()
 
         // 三个阶段各拍一张：还在远处、快停住、停车开门。
