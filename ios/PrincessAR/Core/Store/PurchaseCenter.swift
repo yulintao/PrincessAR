@@ -96,10 +96,13 @@ public final class PurchaseCenter: ObservableObject {
     }
 
     @Published public private(set) var rows: [Row]
-    @Published public private(set) var statusText: String = "还没连上 App Store"
+    @Published public private(set) var statusText: String = "正在连 App Store…"
     @Published public private(set) var isBusy = false
     /// 商品目录在 App Store 里查不到时为 true：界面要说实话，不能装作"在加载"。
     @Published public private(set) var catalogMissing = false
+    /// 是否已经真的问过 App Store。没问过之前不能把占位价当成售价摆出来
+    /// （截图 `ui-18` 就是这么露怯的：状态条还写着"还没连上"，列表里已经有 ¥68）。
+    @Published public private(set) var hasLoadedCatalog = false
 
     private let front: StoreFront
 
@@ -114,7 +117,10 @@ public final class PurchaseCenter: ObservableObject {
 
     public func refresh() async {
         isBusy = true
-        defer { isBusy = false }
+        defer {
+            isBusy = false
+            hasLoadedCatalog = true
+        }
 
         var priced = 0
         for index in rows.indices {
@@ -136,6 +142,12 @@ public final class PurchaseCenter: ObservableObject {
         } else {
             statusText = "已拥有 \(owned.count) 项"
         }
+    }
+
+    /// 没有真实报价的商品不给买：点下去只会得到一句"App Store 里没有这个商品"，
+    /// 那不是用户的问题，不该让用户去踩。
+    public func canBuy(_ row: Row) -> Bool {
+        hasLoadedCatalog && !isBusy && row.price != nil && !row.owned
     }
 
     public func buy(_ id: String) async -> String {
@@ -170,8 +182,10 @@ public final class PurchaseCenter: ObservableObject {
         statusText = owned.isEmpty ? "没有可恢复的购买" : "已恢复 \(owned.count) 项"
     }
 
+    /// 只展示两种价：App Store 给的真实价，或者"价格待确认"。
+    /// 目录里的占位价永不单独出现在价格位——它只能出现在说明文字里当预期档位。
     public func priceText(for row: Row) -> String {
-        if let price = row.price { return price }
-        return catalogMissing ? "价格待确认" : row.offer.placeholderPrice
+        if !hasLoadedCatalog { return "查询中…" }
+        return row.price ?? "价格待确认"
     }
 }

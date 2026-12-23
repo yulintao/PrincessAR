@@ -164,6 +164,18 @@ final class PreviewStageUITests: XCTestCase {
             let row = app.staticTexts.matching(NSPredicate(format: "label == %@", name)).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 6), "商店里缺了「\(name)」")
         }
+
+        // 价格位不能停在"查询中…"——没商品的 CI 上必须落到"价格待确认"这句实话。
+        // 45 s 是为了给 StoreKit 的目录请求留出超时时间。
+        let pending = app.staticTexts.matching(NSPredicate(format: "label == %@", "价格待确认")).firstMatch
+        XCTAssertTrue(pending.waitForExistence(timeout: 45),
+                      "价格位一直没落到「价格待确认」，状态：\(status.label)")
+        // 占位价不许冒充售价。
+        for fake in ["¥68", "¥28", "¥25/月", "¥198/年"] {
+            XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", fake)).count, 0,
+                           "\(fake) 是占位价，不该出现在价格位")
+        }
+
         Thread.sleep(forTimeInterval: 1.5)
         capture(name: "ui-18-shop", note: "商店面板：\(status.label)")
     }

@@ -46,7 +46,7 @@ struct ShopSheetView: View {
                                         .font(.system(size: 12, weight: .semibold))
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .disabled(center.isBusy)
+                                .disabled(!center.canBuy(row))
                                 .accessibilityIdentifier("buy_\(row.id)")
                             }
                         }

@@ -32,6 +32,33 @@ final class FakeStoreFront: StoreFront {
 @MainActor
 final class PurchaseCenterTests: XCTestCase {
 
+    func testPlaceholderPriceIsNeverShownAsAPriceBeforeTheStoreAnswers() async {
+        // ui-18 的教训：状态条还写着"还没连上 App Store"，价格位已经摆出 ¥68。
+        // 没问过商店之前，价格位只能是"查询中…"，且不能让人点购买。
+        let center = PurchaseCenter(front: FakeStoreFront(prices: [StoreCatalog.prefix + "pro.full": "¥68.00"]))
+        for row in center.rows {
+            XCTAssertEqual(center.priceText(for: row), "查询中…")
+            XCTAssertFalse(center.canBuy(row))
+        }
+        XCTAssertFalse(center.hasLoadedCatalog)
+
+        await center.refresh()
+        XCTAssertTrue(center.hasLoadedCatalog)
+        // 有真实报价的那一行才允许买。
+        XCTAssertTrue(center.canBuy(center.rows[0]))
+        XCTAssertFalse(center.canBuy(center.rows[1]))
+    }
+
+    func testUnpricedRowsSayPricePendingNotPlaceholder() async {
+        let center = PurchaseCenter(front: FakeStoreFront())
+        await center.refresh()
+        for row in center.rows {
+            XCTAssertEqual(center.priceText(for: row), "价格待确认",
+                           "占位价 \(row.offer.placeholderPrice) 不该出现在价格位")
+            XCTAssertFalse(center.canBuy(row))
+        }
+    }
+
     func testMissingCatalogIsReportedInsteadOfSpinning() async {
         // CI 与本地都没有 App Store Connect 商品：这里必须落到"价格待确认"，
         // 而不是把空价格当成"还在加载"永远转圈。
