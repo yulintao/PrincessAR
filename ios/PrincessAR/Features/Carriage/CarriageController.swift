@@ -107,6 +107,11 @@ public final class CarriageController {
     private var earBaseOrientations: [String: simd_quatf] = [:]
     /// 两盏灯笼的静止缩放：呼吸是"1 + 深度 × 亮度"，不能逐帧累乘。
     private var lanternBaseScales: [String: SIMD3<Float>] = [:]
+    /// 摸马时的"低头 + 抖耳"叠加量。停稳后 VM 的入场计时器已经停了，
+    /// 没有循环帮忙推帧，所以这两个量由控制器自己的短补间衰减回 0。
+    private var pokeHeadAngle: Float = 0
+    private var pokeEarAngle: Float = 0
+    private var pokeTask: Task<Void, Never>?
     public let bundle: Bundle
     public let geometry: CarriageGeometry
 
@@ -162,6 +167,10 @@ public final class CarriageController {
     }
 
     public func unload() {
+        pokeTask?.cancel()
+        pokeTask = nil
+        pokeHeadAngle = 0
+        pokeEarAngle = 0
         root?.removeFromParent()
         root = nil
         horseBodyBase = nil
@@ -268,7 +277,7 @@ public final class CarriageController {
         // 点头：头 pivot 挂在脖子下，绕同一条本地 X 轴转，所以"脖子抬 + 头点"
         // 会叠加成一个自然的点头，而不是互相对抗。
         if let head = root.findEntity(named: CarriageNode.horseHead.rawValue) {
-            head.orientation = simd_quatf(angle: horse.head, axis: xAxis)
+            head.orientation = simd_quatf(angle: horse.head + pokeHeadAngle, axis: xAxis)
         }
         // 鬃毛：挂在脖子下，绕同一条横轴摆动，但相位比脖子晚（数值在 HorseGait 里算好）。
         if let mane = root.findEntity(named: CarriageNode.horseMane.rawValue) {
@@ -311,7 +320,35 @@ public final class CarriageController {
             guard let ear = root.findEntity(named: node.rawValue),
                   let base = earBaseOrientations[node.rawValue] else { continue }
             ear.orientation = base
-                * simd_quatf(angle: flick, axis: SIMD3<Float>(0, 0, 1))
+                * simd_quatf(angle: flick + pokeEarAngle, axis: SIMD3<Float>(0, 0, 1))
+        }
+    }
+
+    /// 摸马：低头 0.6 秒再抬起来，耳朵同相位抖一下。
+    /// `basePose` 是当前停车姿态——补间只改头部叠加角，不动车轮与位移，
+    /// 所以摸马不会把车挪走。
+    public func pokeHorse(basePose: CarriagePose) {
+        pokeTask?.cancel()
+        let peakHead: Float = -0.28
+        let peakEar: Float = 0.55
+        let total: Float = 0.6
+        pokeTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let step: Float = 1.0 / 30.0
+            var elapsed: Float = 0
+            while elapsed < total {
+                try? await Task.sleep(nanoseconds: 33_000_000)
+                guard !Task.isCancelled else { return }
+                elapsed += step
+                let k = Float(max(0, 1 - Double(elapsed / total)))
+                let decay = k * k
+                self.pokeHeadAngle = peakHead * decay
+                self.pokeEarAngle = peakEar * decay
+                self.apply(basePose)
+            }
+            self.pokeHeadAngle = 0
+            self.pokeEarAngle = 0
+            self.apply(basePose)
         }
     }
 

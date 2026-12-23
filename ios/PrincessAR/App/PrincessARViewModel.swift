@@ -797,8 +797,15 @@ public final class PrincessARViewModel: ObservableObject {
     func reactToHitEntity(at point: CGPoint) -> Bool {
         guard let arView, let hit = arView.entity(at: point) else { return false }
         if let carriageRoot = carriage.root, Self.isDescendant(hit, of: carriageRoot) {
-            showToast("马车：马打了个响鼻，灯笼亮了一瞬")
-            statusMessage = "你摸了摸马车"
+            // 点在马身上 = 摸马（低头 + 抖耳）；点在车厢上 = 摸车（灯笼亮）。
+            // 分开反应，才不至于"点什么都是同一句话"。
+            if let horseBody = carriageRoot.findEntity(named: CarriageNode.horseBody.rawValue),
+               Self.isDescendant(hit, of: horseBody) {
+                horseNuzzle()
+            } else {
+                showToast("马车：马打了个响鼻，灯笼亮了一瞬")
+                statusMessage = "你摸了摸马车"
+            }
             return true
         }
         if let princessEntity = princess.entity, Self.isDescendant(hit, of: princessEntity) {
@@ -806,6 +813,16 @@ public final class PrincessARViewModel: ObservableObject {
             return true
         }
         return false
+    }
+
+    /// 摸马：只在她和马都停稳时做，免得跟入场/驱车的补间抢同一根 Transform。
+    func horseNuzzle() {
+        guard entrancePhase == .princessArrived, !isCarriageDriving else { return }
+        let parked = CarriageMotion.pose(phase: .princessArrived, progress: 1,
+                                         geometry: carriage.geometry)
+        carriage.pokeHorse(basePose: parked)
+        statusMessage = "马儿低头蹭了蹭，耳朵抖了一下"
+        showToast("马：咴——")
     }
 
     private func princessReaction() {
