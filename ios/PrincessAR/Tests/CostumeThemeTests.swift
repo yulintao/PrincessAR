@@ -55,16 +55,23 @@ final class CostumeThemeTests: XCTestCase {
         XCTAssertGreaterThan(ib, ir, "冰原的内裙应该是冷色")
     }
 
-    func testIceThemeMatchesTheOriginalPaletteExceptTheEyes() {
-        // 默认外观不能因为"加换装"而变：冰原除眼白/瞳仁（为了看清眼睛而提高对比）外，
-        // 必须原样返回调色表的值。
-        for (index, slot) in PreviewPalette.slots.enumerated() {
-            let part = CostumeTheme.part(forSlotNamed: slot.name)
-            if part == .eyeWhite || part == .iris { continue }
-            XCTAssertEqual(CostumeTheme.iceRealm.slotColor(name: slot.name, index: index),
-                           slot.color,
-                           "冰原第 \(index) 个子集（\(slot.name)）的颜色被改动了")
-        }
+    func testIceThemePaintsFromItsOwnPartTable() {
+        // 冰原不再直接吃调色表原值：调色表是从模型材质平均色烘出来的，
+        // 原模型是一条近乎全白的裙子，直接吃原值三套都会是白的。
+        // 这里锁定冰原的设计值：深蓝打底裙、冰蓝裙片、浅肤色、亮发色。
+        let gown = CostumeTheme.iceRealm.slotColor(name: "裙3_flat", index: 33)
+        let panel = CostumeTheme.iceRealm.slotColor(name: "裙2_flat", index: 30)
+        var gr: CGFloat = 0, gg: CGFloat = 0, gb: CGFloat = 0, ga: CGFloat = 0
+        gown.getRed(&gr, green: &gg, blue: &gb, alpha: &ga)
+        var pr: CGFloat = 0, pg: CGFloat = 0, pb: CGFloat = 0, pa: CGFloat = 0
+        panel.getRed(&pr, green: &pg, blue: &pb, alpha: &pa)
+        XCTAssertGreaterThan(gb, gr, "冰原的内裙应该是冷色")
+        XCTAssertLessThan(gr + gg + gb, pr + pg + pb, "深色打底裙应该比冰蓝裙片更暗，否则层次糊掉")
+
+        let skin = CostumeTheme.iceRealm.slotColor(name: "颜_flat", index: 0)
+        var sr: CGFloat = 0, sg: CGFloat = 0, sb: CGFloat = 0, sa: CGFloat = 0
+        skin.getRed(&sr, green: &sg, blue: &sb, alpha: &sa)
+        XCTAssertGreaterThan(sr, sb, "肤色应该偏暖，不能是蓝的")
     }
 
     func testEyesAreHigherContrastThanThePalette() {

@@ -23,7 +23,7 @@ enum PreviewPalette {
         }
     }
 
-    static let expectedSlotCount = 36
+    static let expectedSlotCount = 38
 
     static let slots: [Slot] = [
         Slot(name: "颜_flat", red: 0.960, green: 0.820, blue: 0.740, roughness: 0.60),
@@ -38,6 +38,7 @@ enum PreviewPalette {
         Slot(name: "前髪_flat", red: 0.920, green: 0.950, blue: 1.000, roughness: 0.60),
         Slot(name: "髮_flat", red: 0.900, green: 0.930, blue: 1.000, roughness: 0.60),
         Slot(name: "头饰_flat", red: 0.600, green: 0.840, blue: 1.000, roughness: 0.30),
+        Slot(name: "头饰2_flat", red: 0.600, green: 0.840, blue: 1.000, roughness: 0.30),
         Slot(name: "饰_flat", red: 0.950, green: 0.800, blue: 0.420, roughness: 0.35),
         Slot(name: "体_flat", red: 0.960, green: 0.800, blue: 0.720, roughness: 0.60),
         Slot(name: "体s_flat", red: 0.900, green: 0.720, blue: 0.620, roughness: 0.60),
@@ -53,6 +54,7 @@ enum PreviewPalette {
         Slot(name: "裙饰2_flat", red: 0.330, green: 0.460, blue: 0.780, roughness: 0.70),
         Slot(name: "裙饰3_flat", red: 0.330, green: 0.460, blue: 0.780, roughness: 0.70),
         Slot(name: "裙饰4_flat", red: 0.330, green: 0.460, blue: 0.780, roughness: 0.70),
+        Slot(name: "裙饰5_flat", red: 0.330, green: 0.460, blue: 0.780, roughness: 0.70),
         Slot(name: "毛领_flat", red: 0.970, green: 0.980, blue: 1.000, roughness: 0.90),
         Slot(name: "毛领2_flat", red: 0.970, green: 0.980, blue: 1.000, roughness: 0.90),
         Slot(name: "裙饰1_flat", red: 0.330, green: 0.460, blue: 0.780, roughness: 0.70),

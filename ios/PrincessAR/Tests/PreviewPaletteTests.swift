@@ -21,20 +21,19 @@ final class PreviewPaletteTests: XCTestCase {
     }
 
     func testGownIsDarkerThanTheIcePanelsSoTheLayersReadApart() {
-        let gown = PreviewPalette.slots.first { $0.name.hasPrefix("裙3") }
-        let panel = PreviewPalette.slots.first { $0.name.hasPrefix("裙2") }
-        XCTAssertNotNil(gown)
-        XCTAssertNotNil(panel)
-        if let gown, let panel {
-            XCTAssertLessThan(gown.red, panel.red, "深色打底裙应该比冰蓝裙片更暗")
-        }
+        let gown = CostumeTheme.iceRealm.slotColor(name: "裙3_flat", index: 33)
+        let panel = CostumeTheme.iceRealm.slotColor(name: "裙2_flat", index: 30)
+        var gr: CGFloat = 0, gg: CGFloat = 0, gb: CGFloat = 0, ga: CGFloat = 0
+        gown.getRed(&gr, green: &gg, blue: &gb, alpha: &ga)
+        var pr: CGFloat = 0, pg: CGFloat = 0, pb: CGFloat = 0, pa: CGFloat = 0
+        panel.getRed(&pr, green: &pg, blue: &pb, alpha: &pa)
+        XCTAssertLessThan(gr + gg + gb, pr + pg + pb, "深色打底裙应该比冰蓝裙片更暗")
     }
 
     func testTrimIsGoldNotBlue() {
-        let trim = PreviewPalette.slots.first { $0.name.hasPrefix("饰") }
-        XCTAssertNotNil(trim)
-        if let trim {
-            XCTAssertGreaterThan(trim.red, trim.blue, "金饰的红分量应高于蓝分量，否则又变回蓝白一片")
-        }
+        let trim = CostumeTheme.iceRealm.slotColor(name: "饰_flat", index: 15)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        trim.getRed(&r, green: &g, blue: &b, alpha: &a)
+        XCTAssertGreaterThan(r, b, "金饰的红分量应高于蓝分量，否则又变回蓝白一片")
     }
 }

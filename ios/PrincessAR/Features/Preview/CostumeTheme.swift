@@ -72,12 +72,10 @@ public enum CostumeTheme: Int, CaseIterable {
         }
     }
 
-    /// 某一套风格下的颜色。没列到的部位回落到 `PreviewPalette` 的原始颜色。
+    /// 某一套风格下的颜色。三套都从这里取，未列到的部位回落到 `PreviewPalette` 的兜底色。
     func color(for part: Part) -> (red: Double, green: Double, blue: Double) {
         switch self {
         case .iceRealm:
-            // 冰原就是原来那套；这里只在"按部位取色"时给代表色，
-            // 真正上色走 `slotColor`，直接吃调色表里逐个子集的原值，不做近似。
             switch part {
             case .skin, .skinShadow, .blush: return (0.96, 0.82, 0.74)
             case .brow: return (0.14, 0.16, 0.28)
@@ -138,13 +136,15 @@ public enum CostumeTheme: Int, CaseIterable {
     }
 
     /// 按子集名直接给出该套风格下的颜色；名字认不出来时回落到原调色表对应下标的颜色。
-    /// 冰原这一套原样返回调色表的值，保证"默认外观"和之前逐像素一致——
-    /// 唯一例外是眼白与瞳仁：调色表里眼白偏灰蓝、瞳仁偏浅，眼睛和肤色糊在一起，
-    /// 截图上看像"没有眼睛"，所以这两格统一走 `color(for:)` 的高对比版本。
+    ///
+    /// 三套（包括冰原）都走 `color(for:)` 的部位表，不再直接返回调色表的逐子集原值。
+    /// 原因：调色表是从模型材质平均色烘出来的，原模型本身是近乎全白的冰蓝裙子，
+    /// 直接吃原值等于"三套都是白的"，而这正是最初"衣服太单调"的由来；
+    /// 部位表才是这套观感的设计值，也和换装三套的语义一致。
+    /// 调色表只负责"有几个子集、叫什么名字"，以及认不出的子集的兜底颜色。
     func slotColor(name: String, index: Int) -> UIColor {
         let base = PreviewPalette.slots[index % PreviewPalette.slots.count].color
         guard let part = CostumeTheme.part(forSlotNamed: name) else { return base }
-        if self == .iceRealm, part != .eyeWhite, part != .iris { return base }
         let c = color(for: part)
         return UIColor(red: c.red, green: c.green, blue: c.blue, alpha: 1)
     }
