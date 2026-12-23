@@ -27,6 +27,10 @@ def parse_args():
     parser.add_argument("--distance", type=float, default=2.6,
                         help="camera distance as a multiple of the bounding radius")
     parser.add_argument("--report", default=None)
+    # 想只看脸/只看马车时用这两条把镜头框到局部：中心高度改为 target_z，
+    # 外接半径改为 target_radius（米），其余构图逻辑不变。
+    parser.add_argument("--target-z", type=float, default=None)
+    parser.add_argument("--target-radius", type=float, default=None)
     return parser, parser.parse_args(script_args)
 
 
@@ -45,6 +49,10 @@ def run(args):
     high = Vector((max(c[i] for c in corners) for i in range(3)))
     center = (low + high) / 2
     radius = max((high - low).length / 2, 0.1)
+    if args.target_z is not None:
+        center.z = args.target_z
+    if args.target_radius is not None:
+        radius = args.target_radius
 
     camera_data = bpy.data.cameras.new("PreviewCam")
     camera = bpy.data.objects.new("PreviewCam", camera_data)
