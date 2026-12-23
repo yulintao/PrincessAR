@@ -1696,3 +1696,18 @@ HUD 加了「语音」按钮（在听时变成 `mic.fill`、标签变「在听�
 
 单测新增：`testEyesAreHigherContrastThanThePalette`、`testEachThemeHasItsOwnStageMood`。
 视觉证据：下一轮 CI 的 `ui-15/16/17` 会替换为带阴影、收景、彩色轮廓光的新帧。
+
+### 16. 背幕与接地阴影：一次被截图否掉的实现
+
+- 背景原来是纯色，人物边缘和背景没有分离感。新增 `Preview.backdrop`（9×5.5 m 竖板，z = -6.5），
+  用 `UnlitMaterial` 挂一张程序生成的竖向渐变贴图（`backdropTexture`，上半掺 `rim` 色、下半掺黑 55%），
+  `stageLook(_:theme:)` 里随主题重烘 —— 冰蓝夜色 / 紫雾 / 炉火三套背景各不相同。
+- 接地阴影第一版用「平面 + 径向 alpha 贴图」，跑出来的截图（run `51189109602`）是脚下**一块 1.25 m 的黑色方块**：
+  `UnlitMaterial` 的 BaseColor 贴图 alpha 在 iOS 17 上默认按不透明混合走，渐变完全没生效。
+- 结论：这套做法在 iOS 17 不可用。改成两个压扁的球（`generateSphere` 半径 0.62 / 0.38，scale y = 0.006，
+  `SimpleMaterial` 黑 α0.30 / α0.26）：圆形轮廓 + 真半透明混合，不依赖贴图 alpha，也不碰 iOS 18 的 `generateCylinder`。
+- 编译期踩的两个坑已固化在注释里：`generateCylinder` 是 iOS 18+；`MaterialParameters.Texture(_:)` 是
+  `UnlitMaterial.BaseColor` 的必需包装类型。
+
+本轮证据：run `51189109602`（`48ecca3`）Build / 单测 / UI 测试 / 截图校验四步全绿；
+`ui-15/16/17` 已下载核验 —— 背幕渐变成立，但阴影是黑方块（本节的起因），代码已改，等下一轮 run 复验。

@@ -183,21 +183,26 @@ enum PreviewStageBuilder {
         // 平面默认朝 +Y，绕 X 轴转 90° 把它立起来正对相机。
         backdrop.orientation = simd_quatf(angle: .pi / 2, axis: SIMD3<Float>(1, 0, 0))
 
-        // 接地阴影：一张带径向透明度渐变的贴图（中心深、边缘透明）。
-        // 之前她像"贴纸悬空"，根因就是脚下没有任何暗部；直接用方形圆盘会在脚下切出直角，
-        // 所以用 alpha 渐变做出没有硬边的接触暗。`generateCylinder` 要 iOS 18，这里不能用。
-        let shadow = ModelEntity(
-            mesh: .generatePlane(width: 1.25, depth: 1.25),
-            materials: [SimpleMaterial(color: .black, isMetallic: false)]
+        // 接地阴影：两个被压扁的球，从上方看就是同心圆。
+        // 教训：`UnlitMaterial` + 带 alpha 的贴图在 iOS 17 上默认走不透明混合，
+        // 上一版直接把一块 1.25 m 的黑方块铺在脚下；改成 SimpleMaterial 的半透明颜色
+        // 才真的会混合，而平面做不出圆，压扁的球既有圆形轮廓又不吃几何精度。
+        let shadowOuter = ModelEntity(
+            mesh: .generateSphere(radius: 0.62),
+            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.30), isMetallic: false)]
         )
-        shadow.name = "Preview.shadow"
-        shadow.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.006,
-                                       PreviewStageLayout.princessPosition.z)
-        if let alpha = radialAlphaTexture() {
-            var material = UnlitMaterial()
-            material.color = .init(tint: .black, texture: MaterialParameters.Texture(alpha))
-            shadow.model?.materials = [material]
-        }
+        shadowOuter.name = "Preview.shadow.outer"
+        shadowOuter.scale = SIMD3<Float>(1, 0.006, 1)
+        shadowOuter.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.010,
+                                            PreviewStageLayout.princessPosition.z)
+        let shadowInner = ModelEntity(
+            mesh: .generateSphere(radius: 0.38),
+            materials: [SimpleMaterial(color: UIColor(white: 0, alpha: 0.26), isMetallic: false)]
+        )
+        shadowInner.name = "Preview.shadow.inner"
+        shadowInner.scale = SIMD3<Float>(1, 0.006, 1)
+        shadowInner.position = SIMD3<Float>(PreviewStageLayout.princessPosition.x, 0.014,
+                                            PreviewStageLayout.princessPosition.z)
 
         // 轮廓光：从背后偏侧打过来，勾出发梢/披风的边。
         // 只靠正面两盏灯时，银发和浅色裙片会糊成一片，看不出材质层次。
@@ -212,7 +217,8 @@ enum PreviewStageBuilder {
                       relativeTo: nil)
 
         root.addChild(backdrop)
-        root.addChild(shadow)
+        root.addChild(shadowOuter)
+        root.addChild(shadowInner)
         root.addChild(rimLight)
         root.addChild(camera)
         root.addChild(keyLight)
@@ -249,26 +255,6 @@ enum PreviewStageBuilder {
                 backdrop.model?.materials = [material]
             }
         }
-    }
-
-    /// 径向 alpha 渐变（中心不透明、边缘全透明），用来给脚下铺一层没有硬边的接触暗。
-    private static func radialAlphaTexture(size: CGFloat = 256) -> TextureResource? {
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
-        let image = renderer.image { context in
-            let cg = context.cgContext
-            let colors = [UIColor(white: 1, alpha: 0.85).cgColor,
-                          UIColor(white: 1, alpha: 0).cgColor] as CFArray
-            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                            colors: colors,
-                                            locations: [0, 1]) else { return }
-            let center = CGPoint(x: size / 2, y: size / 2)
-            cg.drawRadialGradient(gradient,
-                                  startCenter: center, startRadius: 0,
-                                  endCenter: center, endRadius: size / 2,
-                                  options: [])
-        }
-        guard let cgImage = image.cgImage else { return nil }
-        return try? TextureResource.generate(from: cgImage, options: .init(semantic: .color))
     }
 
     /// 生成竖向线性渐变的贴图，给背幕用。RealityKit 的 SimpleMaterial 只有单色，
