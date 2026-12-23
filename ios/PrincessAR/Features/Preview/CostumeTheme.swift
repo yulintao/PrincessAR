@@ -131,32 +131,33 @@ public enum CostumeTheme: Int, CaseIterable {
         }
     }
 
-    /// 部位的材质手感：金属度、粗糙度、自发光。
+    /// 部位的材质手感：金属度、粗糙度、是否"不受光"。
     ///
     /// 为什么单靠颜色不够：这套 LOD 里没有贴图，眼睛就是几块平色面片，
     /// 深蓝虹膜 + 深色睫毛在手机屏幕上会糊成"两条黑杠"。没有贴图能救，
-    /// 但材质能救一半——虹膜用"低粗糙 + 轻微金属"接住主光，眼球上真的会出现
-    /// 一枚跟着视角走的高光点；`目光/星目` 这两个子集本来就是原模型的高光面片，
-    /// 给它们近白自发光，眼神光才真的发亮，而不是和虹膜同色被吃掉。
-    func sheen(for part: Part) -> (metallic: Bool, roughness: Float, emissive: (Double, Double, Double)?) {
+    /// 但材质能救一半——
+    /// - 虹膜用"低粗糙 + 轻微金属"接住主光，眼球上真的会出现一枚跟着视角走的高光点；
+    /// - `目光/星目` 这两个子集本来就是原模型的高光面片，用 **Unlit**（不受光、满色直出）
+    ///   才会真的亮。上一版想写 `emissiveColor` 是错的：`SimpleMaterial` 没有这个成员，
+    ///   CI 直接 `error: value of type 'SimpleMaterial' has no member 'emissiveColor'`。
+    func sheen(for part: Part) -> (metallic: Bool, roughness: Float, unlit: Bool) {
         switch part {
         case .iris:
-            return (true, 0.08, nil)
+            return (true, 0.08, false)
         case .eyeHighlight:
-            let c = color(for: .eyeHighlight)
-            return (false, 0.05, (c.red, c.green, c.blue))
+            return (false, 0.0, true)
         case .eyeWhite:
-            return (false, 0.10, nil)
+            return (false, 0.10, false)
         case .teeth:
-            return (false, 0.18, nil)
+            return (false, 0.18, false)
         case .mouth:
-            return (false, 0.22, nil)
+            return (false, 0.22, false)
         case .hair:
-            return (false, 0.35, nil)
+            return (false, 0.35, false)
         case .gold, .hairOrnament:
-            return (true, 0.28, nil)
+            return (true, 0.28, false)
         default:
-            return (false, 0.55, nil)
+            return (false, 0.55, false)
         }
     }
 

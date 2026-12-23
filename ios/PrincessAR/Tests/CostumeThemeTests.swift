@@ -108,12 +108,14 @@ final class CostumeThemeTests: XCTestCase {
         let irisSheen = ice.sheen(for: .iris)
         XCTAssertTrue(irisSheen.metallic, "虹膜要有一点金属感，才能接住主光形成高光点")
         XCTAssertLessThan(irisSheen.roughness, 0.2, "虹膜太粗糙就没有高光了")
-        XCTAssertNil(irisSheen.emissive, "虹膜不该自发光，会变成一块平板")
+        XCTAssertFalse(irisSheen.unlit, "虹膜必须受光，否则高光点就没了")
 
         let highlightSheen = ice.sheen(for: .eyeHighlight)
-        XCTAssertNotNil(highlightSheen.emissive, "眼神光必须自发光，否则和虹膜同亮度")
+        XCTAssertTrue(highlightSheen.unlit,
+                      "眼神光要用 Unlit 材质满色直出，否则和虹膜同亮度，看不见")
         let browSheen = ice.sheen(for: .brow)
         XCTAssertFalse(browSheen.metallic, "睫毛不能金属化，会变成两条银线")
+        XCTAssertFalse(browSheen.unlit, "睫毛不受光就成了两条亮线")
     }
 
     func testEachThemeHasItsOwnStageMood() {

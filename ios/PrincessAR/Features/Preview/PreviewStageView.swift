@@ -331,7 +331,7 @@ enum PreviewStageBuilder {
                 // 不管资产自带几颗材质，一律按调色表重铺：资产本身几乎单色，
                 // 直接用就是"一团白"，看不出裙/披风/饰件的层次。
                 // 子集名按最长前缀认部位，换装时只换颜色、不换网格，所以是瞬时的。
-                model.materials = (0..<slots).map { index in
+                model.materials = (0..<slots).map { index -> Material in
                     let slot = PreviewPalette.slots[index % PreviewPalette.slots.count]
                     let part = CostumeTheme.part(forSlotNamed: slot.name)
                     // 收起来的配饰不换色，直接压成 alpha 0：地台阴影同理，
@@ -339,17 +339,18 @@ enum PreviewStageBuilder {
                     if let part, layout.isHidden(part) {
                         return invisibleMaterial()
                     }
-                    // 颜色之外再给部位一份"手感"：虹膜的低粗糙金属、眼神光的自发光。
+                    let color = theme.slotColor(name: slot.name, index: index)
+                    // 颜色之外再给部位一份"手感"：虹膜的低粗糙金属、眼神光的不受光直出。
                     // 没有贴图的模型上，这一层比颜色更能救眼睛。
                     let sheen = part.map { theme.sheen(for: $0) }
-                        ?? (metallic: false, roughness: Float(slot.roughness), emissive: nil)
-                    var material = SimpleMaterial(color: theme.slotColor(name: slot.name, index: index),
-                                                  isMetallic: sheen.metallic)
-                    material.roughness = .float(sheen.roughness)
-                    if let emissive = sheen.emissive {
-                        material.emissiveColor = UIColor(red: emissive.0, green: emissive.1,
-                                                         blue: emissive.2, alpha: 1)
+                        ?? (metallic: false, roughness: Float(slot.roughness), unlit: false)
+                    // 眼神光用 UnlitMaterial：不受光照、颜色满值直出，在暗虹膜旁边就是一枚亮点。
+                    // 别指望 SimpleMaterial 写自发光——它连 emissiveColor 都没有（编译期就报 no member）。
+                    if sheen.unlit {
+                        return UnlitMaterial(color: color)
                     }
+                    var material = SimpleMaterial(color: color, isMetallic: sheen.metallic)
+                    material.roughness = .float(sheen.roughness)
                     return material
                 }
                 entity.components.set(model)
