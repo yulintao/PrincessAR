@@ -345,8 +345,51 @@ public final class PrincessARViewModel: ObservableObject {
         }
     }
 
-    // MARK: - 自动落位
+    // MARK: - 马车在不在画面里
 
+    /// 车厢中心在屏幕上的投影（0…1 归一化）。nil = 不在视野内（还在画外、或在相机背后）。
+    @Published public private(set) var carriageScreenPoint: CGPoint?
+    private var carriageProbeStamp: Date = .distantPast
+
+    /// 为什么要有这个探针：`ui-22` 那张"马车正在入场"的截图里根本看不到车，
+    /// 测试却只断言"没崩、没弹错误框"，一路绿灯。移到画外、穿到镜头后面都测不出来。
+    /// 这里把车厢中心真的投到屏幕上，UI 测试据此断言"车在画面内"，不再靠肉眼。
+    func updateCarriageScreenProbe(force: Bool = false) {
+        let now = Date()
+        if !force, now.timeIntervalSince(carriageProbeStamp) < 0.4 { return }
+        carriageProbeStamp = now
+
+        guard let arView, let root = carriage.root, root.isEnabled else {
+            carriageScreenPoint = nil
+            replaceCarriageToken("carriage:off")
+            return
+        }
+        // 车厢中心：车身中部、离地约 0.8 m（车轮半径 0.34，车身再高一点）。
+        let center = root.position(relativeTo: nil) + SIMD3<Float>(0, 0.8, 0)
+        let size = arView.bounds.size
+        let depth = center.z - arView.cameraTransform.translation.z // 负数 = 镜头前方
+        guard size.width > 1, size.height > 1, depth < -0.3,
+              let screen = arView.project(center) else {
+            carriageScreenPoint = nil
+            replaceCarriageToken("carriage:off")
+            return
+        }
+        let normalized = CGPoint(x: screen.x / size.width, y: screen.y / size.height)
+        let inside = normalized.x > -0.1 && normalized.x < 1.1
+            && normalized.y > -0.1 && normalized.y < 1.1
+        carriageScreenPoint = inside ? normalized : nil
+        replaceCarriageToken(String(format: "carriage@%.2f,%.2f", normalized.x, normalized.y))
+    }
+
+    /// 探针 token 每帧刷新，但不能让 stageDiag 无限增长：同名前缀的旧 token 先剔掉。
+    private func replaceCarriageToken(_ token: String) {
+        var parts = stageDiag.components(separatedBy: " → ")
+        parts.removeAll { $0.hasPrefix("carriage@") || $0 == "carriage:off" }
+        parts.append(token)
+        stageDiag = parts.joined(separator: " → ")
+    }
+
+    // MARK: - 自动落位
     /// 平面迟迟识别不出来时不能让人对着空房间干等：6 秒还没点屏幕，
     /// 就按相机朝向估算一个正前方落点，先让她出现；之后点地面仍可重摆。
     private var autoPlaceTask: Task<Void, Never>?
@@ -856,6 +899,7 @@ public final class PrincessARViewModel: ObservableObject {
         // 新一轮入场从静止开始：别把上一轮收尾的残速带进来，否则马一出现就在跑。
         horseSmoother.reset()
         carriage.setHidden(false)
+        stageMark("entrance:begin")
         if !stateMachine.transition(to: .entering, reason: "carriage entrance start") {
             entranceMachine.abort(reason: "scene state refused")
             carriage.setHidden(true)
@@ -870,6 +914,7 @@ public final class PrincessARViewModel: ObservableObject {
         stopEntranceTimer()
         _ = entranceMachine.abort(reason: reason)
         carriage.setHidden(true)
+        updateCarriageScreenProbe(force: true)
         if let entity = princess.entity { entity.position = princessHomePosition }
         _ = try? princess.playIdle()
         horseSmoother.reset()
@@ -933,6 +978,7 @@ public final class PrincessARViewModel: ObservableObject {
                                    geometry: horseGeometry,
                                    time: Float(entranceMachine.timeInEntrance))
         carriage.apply(pose, horse: horse, origin: princessHomePosition)
+        updateCarriageScreenProbe()
 
         if let entity = princess.entity {
             switch phase {

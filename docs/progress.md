@@ -2026,3 +2026,18 @@ CI 全绿与截图核对见下一节记录。
 
 一并对齐已有断言：起点取 `travelStartX/Z`、到站取 `parkOffsetX/Z`、
 行程与轮转角取 `pathLength`、下车起点取 `parkOffsetX/Z` 并同时单调收敛。
+
+### 26. 马车探针：把"车在不在画面里"变成可断言的事实
+
+`ui-22` 那帧横幅写着"马车正在入场"，画面里却没有车；而 UI 测试只断言"没崩、没弹错误框"，
+所以这一路绿了好几轮。补一条真正能判定的证据：
+
+- `PrincessARViewModel.updateCarriageScreenProbe()`：把车厢中心（车身中部、离地 0.8 m）
+  用 `arView.project` 投到屏幕，归一化成 0…1；同时用 `center.z − 相机 z < −0.3`
+  挡掉"投在相机背后"的假坐标；节流 400 ms，避免 30 fps 改 `@Published` 拖 HUD；
+- 探针 token `carriage@0.62,0.48` 写进 `stageDiag`（同名旧 token 先剔除，不会无限增长），
+  不可见时写 `carriage:off`；入场开始额外打一个 `entrance:begin`；
+- `testCarriageEntranceIsActuallyVisible` 收紧：解析最后一个 `carriage@x,y`，
+  两个轴都必须落在 0.02…0.98，否则直接红。
+
+这样"车跑到画外""车停到镜头后面"都会在 CI 里被抓住，不用再靠人眼盯截图。

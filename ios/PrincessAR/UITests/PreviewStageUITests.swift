@@ -258,9 +258,24 @@ final class PreviewStageUITests: XCTestCase {
             capture(name: "ui-2\(1 + index)-carriage-phase-\(index + 1)",
                     note: "马车入场第 \(index + 1) 张（累计 \(3 * (index + 1)) s 左右）")
         }
-        print("status after entrance = \(statusLabel(app)) diag=\(stageDiag(app))")
+        let diag = stageDiag(app)
+        print("status after entrance = \(statusLabel(app)) diag=\(diag)")
         // 入场不该把 App 搞崩、也不该弹错误框。
         XCTAssertFalse(app.alerts.count > 0, "入场上不该弹错误框")
+
+        // 过去这条只查"没崩"，于是 ui-22 那张"马车正在入场"里根本没有车也一路绿。
+        // 现在要求车厢中心真的投影在画面内：解析探针 carriage@x,y，两个轴都要落在画幅里。
+        let tokens = diag.components(separatedBy: " → ")
+        let carriageToken = tokens.last { $0.hasPrefix("carriage@") }
+        XCTAssertNotNil(carriageToken, "入场后探针里没有 carriage@，车不在镜头里。diag=\(diag)")
+        if let token = carriageToken {
+            let numbers = token.dropFirst("carriage@".count).split(separator: ",")
+            XCTAssertEqual(numbers.count, 2, "探针格式坏了：\(token)")
+            let x = Double(numbers[0]) ?? -1
+            let y = Double(numbers[1]) ?? -1
+            XCTAssertTrue((0.02...0.98).contains(x), "车横向跑出画幅：x=\(x) (\(diag))")
+            XCTAssertTrue((0.02...0.98).contains(y), "车纵向跑出画幅：y=\(y) (\(diag))")
+        }
     }
 
     /// 特写机位必须真的把脸推到画面里。
