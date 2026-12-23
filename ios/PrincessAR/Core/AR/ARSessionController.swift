@@ -43,6 +43,8 @@ public final class ARSessionController: NSObject {
     /// 可用性判定也是可注入的：CI 的模拟器恒为 unsupportedDevice，
     /// 不注入就永远测不到"没授权 → 去申请 → 申请成功"这条真机主路径。
     private let availabilityProvider: () -> ARAvailability
+    /// 世界跟踪能力也要可注入：模拟器恒为 false，不注入就测不到"授权成功后真的启动"。
+    private let worldTrackingSupported: () -> Bool
     private var observers: [(ARSessionController.Event) -> Void] = []
 
     public enum Event: Equatable {
@@ -56,10 +58,12 @@ public final class ARSessionController: NSObject {
 
     public init(session: ARSessionBacking = ARSession(),
                 permission: CameraPermissionRequesting = SystemCameraPermission(),
-                availability: @escaping () -> ARAvailability = { ARAvailabilityEvaluator.current }) {
+                availability: @escaping () -> ARAvailability = { ARAvailabilityEvaluator.current },
+                worldTrackingSupported: @escaping () -> Bool = { ARWorldTrackingConfiguration.isSupported }) {
         self.session = session
         self.permission = permission
         self.availabilityProvider = availability
+        self.worldTrackingSupported = worldTrackingSupported
         super.init()
         session.delegate = self
     }
@@ -104,7 +108,7 @@ public final class ARSessionController: NSObject {
         if availability == .cameraNotDetermined {
             let granted = await permission.requestCameraAccess()
             availability = granted
-                ? ARAvailabilityEvaluator.evaluate(worldTrackingSupported: ARWorldTrackingConfiguration.isSupported,
+                ? ARAvailabilityEvaluator.evaluate(worldTrackingSupported: worldTrackingSupported(),
                                                    cameraAuthorization: .authorized)
                 : .cameraDenied
         }

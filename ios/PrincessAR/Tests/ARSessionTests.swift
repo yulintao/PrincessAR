@@ -154,7 +154,8 @@ final class ARCameraPermissionTests: XCTestCase {
         let permission = FakePermission(granted: granted)
         let controller = ARSessionController(session: mock,
                                              permission: permission,
-                                             availability: { availability })
+                                             availability: { availability },
+                                             worldTrackingSupported: { true })
         return (controller, mock, permission)
     }
 
