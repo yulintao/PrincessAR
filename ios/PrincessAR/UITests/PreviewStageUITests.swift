@@ -217,7 +217,7 @@ final class PreviewStageUITests: XCTestCase {
                           "点配饰必须报出当前搭配，期望「配饰：\(expected)」")
             Thread.sleep(forTimeInterval: 1.8)
         }
-        capture(name: "ui-20-accessories-bare", note: "配饰素装（披风/毛领/冰冠/头饰都收起来）")
+        capture(name: "ui-20-accessories-bare", note: "配饰素装（披风/毛领/发饰都收起来）")
     }
 
     /// 马车入场必须真的在画面上看得见。
@@ -261,6 +261,46 @@ final class PreviewStageUITests: XCTestCase {
         print("status after entrance = \(statusLabel(app)) diag=\(stageDiag(app))")
         // 入场不该把 App 搞崩、也不该弹错误框。
         XCTAssertFalse(app.alerts.count > 0, "入场上不该弹错误框")
+    }
+
+    /// 特写机位必须真的把脸推到画面里。
+    /// 判据：点「镜头」后 toast 报「镜头：特写」，并且这一帧与全身帧不同——
+    /// 否则"眼睛改好了没有"在手机尺寸的全身图上永远判不出来。
+    func testCloseUpCameraShowsTheFace() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        let dismiss = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "知道了")).firstMatch
+        if dismiss.waitForExistence(timeout: 8) { dismiss.tap() }
+        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "开始")).firstMatch
+        if start.waitForExistence(timeout: 6) { start.tap() }
+
+        let began = Date()
+        var reached = false
+        while Date().timeIntervalSince(began) < 150 {
+            if stageDiag(app).contains("idle@idle") && stageDiag(app).contains("scene:in") {
+                reached = true
+                break
+            }
+            Thread.sleep(forTimeInterval: 12)
+        }
+        XCTAssertTrue(reached, "特写前她得先出现：探针 \(stageDiag(app))")
+
+        let shot = app.buttons.matching(identifier: "cameraShotButton").firstMatch
+        XCTAssertTrue(shot.waitForExistence(timeout: 10), "HUD 上应该有镜头入口")
+        XCTAssertTrue(shot.label.contains("全身"), "默认应该是全身机位：\(shot.label)")
+
+        shot.tap()
+        let toast = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "镜头：特写")).firstMatch
+        XCTAssertTrue(toast.waitForExistence(timeout: 8), "点了镜头必须报出当前机位")
+        Thread.sleep(forTimeInterval: 2.0)
+        capture(name: "ui-24-face-closeup", note: "特写机位（用在验收眼睛/脸）")
+        XCTAssertTrue(shot.label.contains("特写"), "按钮上应该已经写成特写：\(shot.label)")
+
+        // 再点回全身，证明机位是可以来回切的，不是单向。
+        shot.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "镜头：全身"))
+                        .firstMatch.waitForExistence(timeout: 8), "应该能切回全身机位")
     }
 
     private func statusLabel(_ app: XCUIApplication) -> String {

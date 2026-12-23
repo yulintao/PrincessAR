@@ -29,11 +29,10 @@ public enum CostumeTheme: Int, CaseIterable {
     /// 直接 `hasPrefix` 逐条比会把胸衣认成皮肤。
     static func part(forSlotNamed name: String) -> Part? {
         let table: [(String, Part)] = [
-            ("白目", .eyeWhite), ("目光", .iris), ("星目", .iris),
+            ("白目", .eyeWhite), ("目光", .eyeHighlight), ("星目", .eyeHighlight),
             ("睫眉", .brow), ("口舌", .mouth), ("齿", .teeth),
             ("照れ", .blush),
             ("前髪", .hair), ("髮饰", .hairOrnament), ("髮", .hair),
-            ("头饰", .headOrnament), ("冰冠", .crown),
             ("体饰", .bodice),
             ("裙2内", .underSkirt), ("裙3", .underSkirt), ("裙1", .underSkirt),
             ("裙饰", .skirtTrim), ("裙", .skirt),
@@ -49,8 +48,8 @@ public enum CostumeTheme: Int, CaseIterable {
     }
 
     public enum Part {
-        case skin, skinShadow, blush, brow, mouth, teeth, eyeWhite, iris
-        case hair, hairOrnament, headOrnament, crown
+        case skin, skinShadow, blush, brow, mouth, teeth, eyeWhite, iris, eyeHighlight
+        case hair, hairOrnament
         case bodice, skirt, skirtTrim, underSkirt, fur, cloak, gold
     }
 
@@ -78,15 +77,14 @@ public enum CostumeTheme: Int, CaseIterable {
         case .iceRealm:
             switch part {
             case .skin, .skinShadow, .blush: return (0.96, 0.82, 0.74)
-            case .brow: return (0.14, 0.16, 0.28)
+            case .brow: return (0.20, 0.22, 0.34)
             case .mouth: return (0.84, 0.44, 0.50)
             case .teeth: return (0.99, 0.99, 0.99)
-            case .eyeWhite: return (0.97, 0.98, 1.00)
-            case .iris: return (0.10, 0.20, 0.45)
+            case .eyeWhite: return (0.98, 0.99, 1.00)
+            case .iris: return (0.16, 0.42, 0.86)
+            case .eyeHighlight: return (0.94, 0.99, 1.00)
             case .hair: return (0.90, 0.93, 1.00)
             case .hairOrnament, .gold: return (0.95, 0.80, 0.42)
-            case .headOrnament: return (0.60, 0.84, 1.00)
-            case .crown: return (0.70, 0.91, 1.00)
             case .bodice: return (0.25, 0.35, 0.66)
             case .skirt: return (0.55, 0.72, 0.97)
             case .skirtTrim: return (0.33, 0.46, 0.78)
@@ -97,15 +95,14 @@ public enum CostumeTheme: Int, CaseIterable {
         case .moonlight:
             switch part {
             case .skin, .skinShadow, .blush: return (0.94, 0.86, 0.88)
-            case .brow: return (0.20, 0.14, 0.28)
+            case .brow: return (0.26, 0.20, 0.34)
             case .mouth: return (0.78, 0.38, 0.52)
             case .teeth: return (0.99, 0.98, 1.00)
-            case .eyeWhite: return (0.88, 0.86, 0.96)
-            case .iris: return (0.42, 0.24, 0.62)
+            case .eyeWhite: return (0.92, 0.90, 0.98)
+            case .iris: return (0.55, 0.36, 0.86)
+            case .eyeHighlight: return (0.99, 0.96, 1.00)
             case .hair: return (0.86, 0.82, 0.98)
             case .hairOrnament, .gold: return (0.88, 0.86, 0.96)
-            case .headOrnament: return (0.74, 0.66, 0.92)
-            case .crown: return (0.80, 0.72, 1.00)
             case .bodice: return (0.26, 0.18, 0.42)
             case .skirt: return (0.66, 0.58, 0.92)
             case .skirtTrim: return (0.52, 0.44, 0.80)
@@ -116,15 +113,14 @@ public enum CostumeTheme: Int, CaseIterable {
         case .ember:
             switch part {
             case .skin, .skinShadow, .blush: return (0.96, 0.80, 0.70)
-            case .brow: return (0.28, 0.12, 0.10)
+            case .brow: return (0.32, 0.16, 0.12)
             case .mouth: return (0.86, 0.32, 0.30)
             case .teeth: return (0.99, 0.96, 0.92)
-            case .eyeWhite: return (0.96, 0.88, 0.84)
-            case .iris: return (0.62, 0.24, 0.12)
+            case .eyeWhite: return (0.97, 0.91, 0.87)
+            case .iris: return (0.86, 0.42, 0.18)
+            case .eyeHighlight: return (1.00, 0.97, 0.93)
             case .hair: return (0.96, 0.86, 0.70)
             case .hairOrnament, .gold: return (1.00, 0.80, 0.40)
-            case .headOrnament: return (0.92, 0.62, 0.28)
-            case .crown: return (1.00, 0.72, 0.34)
             case .bodice: return (0.42, 0.11, 0.14)
             case .skirt: return (0.82, 0.32, 0.24)
             case .skirtTrim: return (0.66, 0.20, 0.18)
@@ -132,6 +128,35 @@ public enum CostumeTheme: Int, CaseIterable {
             case .fur: return (0.98, 0.92, 0.86)
             case .cloak: return (0.60, 0.18, 0.16)
             }
+        }
+    }
+
+    /// 部位的材质手感：金属度、粗糙度、自发光。
+    ///
+    /// 为什么单靠颜色不够：这套 LOD 里没有贴图，眼睛就是几块平色面片，
+    /// 深蓝虹膜 + 深色睫毛在手机屏幕上会糊成"两条黑杠"。没有贴图能救，
+    /// 但材质能救一半——虹膜用"低粗糙 + 轻微金属"接住主光，眼球上真的会出现
+    /// 一枚跟着视角走的高光点；`目光/星目` 这两个子集本来就是原模型的高光面片，
+    /// 给它们近白自发光，眼神光才真的发亮，而不是和虹膜同色被吃掉。
+    func sheen(for part: Part) -> (metallic: Bool, roughness: Float, emissive: (Double, Double, Double)?) {
+        switch part {
+        case .iris:
+            return (true, 0.08, nil)
+        case .eyeHighlight:
+            let c = color(for: .eyeHighlight)
+            return (false, 0.05, (c.red, c.green, c.blue))
+        case .eyeWhite:
+            return (false, 0.10, nil)
+        case .teeth:
+            return (false, 0.18, nil)
+        case .mouth:
+            return (false, 0.22, nil)
+        case .hair:
+            return (false, 0.35, nil)
+        case .gold, .hairOrnament:
+            return (true, 0.28, nil)
+        default:
+            return (false, 0.55, nil)
         }
     }
 

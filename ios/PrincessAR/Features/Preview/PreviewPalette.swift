@@ -23,7 +23,7 @@ enum PreviewPalette {
         }
     }
 
-    static let expectedSlotCount = 38
+    static let expectedSlotCount = 33
 
     static let slots: [Slot] = [
         Slot(name: "颜_flat", red: 0.960, green: 0.820, blue: 0.740, roughness: 0.60),
@@ -37,8 +37,6 @@ enum PreviewPalette {
         Slot(name: "照れ_flat", red: 0.960, green: 0.680, blue: 0.680, roughness: 0.60),
         Slot(name: "前髪_flat", red: 0.920, green: 0.950, blue: 1.000, roughness: 0.60),
         Slot(name: "髮_flat", red: 0.900, green: 0.930, blue: 1.000, roughness: 0.60),
-        Slot(name: "头饰_flat", red: 0.600, green: 0.840, blue: 1.000, roughness: 0.30),
-        Slot(name: "头饰2_flat", red: 0.600, green: 0.840, blue: 1.000, roughness: 0.30),
         Slot(name: "饰_flat", red: 0.950, green: 0.800, blue: 0.420, roughness: 0.35),
         Slot(name: "体_flat", red: 0.960, green: 0.800, blue: 0.720, roughness: 0.60),
         Slot(name: "体s_flat", red: 0.900, green: 0.720, blue: 0.620, roughness: 0.60),
@@ -52,17 +50,14 @@ enum PreviewPalette {
         Slot(name: "裙2_flat", red: 0.550, green: 0.720, blue: 0.970, roughness: 0.60),
         Slot(name: "裙2内_flat", red: 0.300, green: 0.450, blue: 0.800, roughness: 0.60),
         Slot(name: "裙饰2_flat", red: 0.330, green: 0.460, blue: 0.780, roughness: 0.70),
-        Slot(name: "裙饰3_flat", red: 0.330, green: 0.460, blue: 0.780, roughness: 0.70),
         Slot(name: "裙饰4_flat", red: 0.330, green: 0.460, blue: 0.780, roughness: 0.70),
         Slot(name: "裙饰5_flat", red: 0.330, green: 0.460, blue: 0.780, roughness: 0.70),
         Slot(name: "毛领_flat", red: 0.970, green: 0.980, blue: 1.000, roughness: 0.90),
         Slot(name: "毛领2_flat", red: 0.970, green: 0.980, blue: 1.000, roughness: 0.90),
-        Slot(name: "裙饰1_flat", red: 0.330, green: 0.460, blue: 0.780, roughness: 0.70),
         Slot(name: "髮饰2_flat", red: 0.950, green: 0.800, blue: 0.420, roughness: 0.35),
         Slot(name: "髮饰_flat", red: 0.950, green: 0.800, blue: 0.420, roughness: 0.35),
         Slot(name: "裙3_flat", red: 0.080, green: 0.130, blue: 0.320, roughness: 0.60),
         Slot(name: "披风_flat", red: 0.420, green: 0.550, blue: 0.900, roughness: 0.55),
-        Slot(name: "冰冠_flat", red: 0.700, green: 0.910, blue: 1.000, roughness: 0.25),
         Slot(name: "髮__flat", red: 0.900, green: 0.930, blue: 1.000, roughness: 0.60),
     ]
 }

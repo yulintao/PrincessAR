@@ -2,8 +2,12 @@
 //  AccessoryStyle.swift
 //  PrincessAR
 //
-//  配饰层：披风 / 毛领 / 冰冠 / 头饰。换装换的是颜色，配饰换的是"穿不穿"——
+//  配饰层：披风 / 毛领 / 发饰。换装换的是颜色，配饰换的是"穿不穿"——
 //  这两个维度乘起来才有搭配感，光有三套配色还是"同一件衣服刷三种漆"。
+//
+//  冰冠与头饰已从资产层删掉（`make_preview_lod.py --drop 头饰,裙饰1,裙饰3,冰冠`）：
+//  那两件在低模上没有贴图，只会变成一簇尖刺状的黑角，站在头上比没有更难看。
+//  所以这里的可切换配件是剩下的三层，档位仍是四档。
 //
 
 import Foundation
@@ -11,8 +15,7 @@ import Foundation
 public enum Accessory: String, CaseIterable, Identifiable {
     case cloak
     case fur
-    case crown
-    case headOrnament
+    case hairOrnament
 
     public var id: String { rawValue }
 
@@ -20,8 +23,7 @@ public enum Accessory: String, CaseIterable, Identifiable {
         switch self {
         case .cloak: return "披风"
         case .fur: return "毛领"
-        case .crown: return "冰冠"
-        case .headOrnament: return "头饰"
+        case .hairOrnament: return "发饰"
         }
     }
 
@@ -30,8 +32,7 @@ public enum Accessory: String, CaseIterable, Identifiable {
         switch self {
         case .cloak: return [.cloak]
         case .fur: return [.fur]
-        case .crown: return [.crown]
-        case .headOrnament: return [.headOrnament, .hairOrnament]
+        case .hairOrnament: return [.hairOrnament]
         }
     }
 }
@@ -44,7 +45,7 @@ public struct AccessoryLayout: Equatable {
         ("全开", []),
         ("无披风", [.cloak]),
         ("无披风·无毛领", [.cloak, .fur]),
-        ("素装", [.cloak, .fur, .crown, .headOrnament])
+        ("素装", [.cloak, .fur, .hairOrnament])
     ]
 
     public static let all = AccessoryLayout(index: 0)
@@ -71,8 +72,7 @@ extension CostumeTheme.Part {
         switch self {
         case .cloak: return .cloak
         case .fur: return .fur
-        case .crown: return .crown
-        case .headOrnament, .hairOrnament: return .headOrnament
+        case .hairOrnament: return .hairOrnament
         default: return nil
         }
     }

@@ -25,31 +25,31 @@ final class AccessoryStyleTests: XCTestCase {
     func testHiddenSetIsCumulative() {
         XCTAssertEqual(AccessoryLayout(index: 1).hidden, [.cloak])
         XCTAssertEqual(AccessoryLayout(index: 2).hidden, [.cloak, .fur])
+        // 冰冠与头饰已经在资产层删掉了，素装收的是剩下的发饰。
         XCTAssertEqual(AccessoryLayout(index: 3).hidden,
-                       [.cloak, .fur, .crown, .headOrnament])
+                       [.cloak, .fur, .hairOrnament])
     }
 
     func testOnlyAccessoriesCanBeHiddenNeverTheBody() {
         let bare = AccessoryLayout(index: 3)
         // 素装也得穿着裙子、露着脸：藏错部位就成了"人没了"。
         for part in [CostumeTheme.Part.skin, .bodice, .skirt, .skirtTrim, .underSkirt,
-                     .hair, .eyeWhite, .iris, .brow, .mouth, .teeth, .blush, .skinShadow] {
+                     .hair, .eyeWhite, .iris, .eyeHighlight, .brow, .mouth, .teeth,
+                     .blush, .skinShadow] {
             XCTAssertFalse(bare.isHidden(part), "\(part) 不是配饰，不该被素装藏掉")
         }
         XCTAssertTrue(bare.isHidden(.cloak))
         XCTAssertTrue(bare.isHidden(.fur))
-        XCTAssertTrue(bare.isHidden(.crown))
-        XCTAssertTrue(bare.isHidden(.headOrnament))
-        XCTAssertTrue(bare.isHidden(.hairOrnament), "头饰与发饰同一组")
+        XCTAssertTrue(bare.isHidden(.hairOrnament))
     }
 
     func testPartsMapToTheRightAccessory() {
         XCTAssertEqual(CostumeTheme.Part.cloak.accessory, .cloak)
         XCTAssertEqual(CostumeTheme.Part.fur.accessory, .fur)
-        XCTAssertEqual(CostumeTheme.Part.crown.accessory, .crown)
-        XCTAssertEqual(CostumeTheme.Part.headOrnament.accessory, .headOrnament)
+        XCTAssertEqual(CostumeTheme.Part.hairOrnament.accessory, .hairOrnament)
         XCTAssertNil(CostumeTheme.Part.skirt.accessory)
         XCTAssertNil(CostumeTheme.Part.skin.accessory)
+        XCTAssertEqual(Accessory.allCases.count, 3, "冰冠/头饰删掉后只剩三层配件")
     }
 
     @MainActor

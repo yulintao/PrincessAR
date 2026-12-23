@@ -21,6 +21,7 @@ import os
 import sys
 
 import bpy
+import bmesh
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "tools"))
@@ -165,6 +166,47 @@ def bake_pose(meshes, armatures, pose_json):
     return applied
 
 
+def drop_subsets(meshes, patterns):
+    """按材质名把整块子集删掉（比如头顶那圈没贴图就变成黑刺的头饰）。
+
+    DCC 里删几何比在 App 里做"透明材质"更干净：透明材质仍然会写深度、
+    仍然参与排序，仍旧会在亮背景上留下脏边；直接删面才真的看不见。
+    """
+    if not patterns:
+        return []
+    dropped = []
+    for obj in meshes:
+        mesh = obj.data
+        indices = set()
+        for index, slot in enumerate(obj.material_slots):
+            name = slot.material.name if slot.material else ""
+            base = name[:-len("-flat")] if name.endswith("-flat") else name
+            if any(pat and pat in base for pat in patterns):
+                indices.add(index)
+                dropped.append(base)
+        if not indices:
+            continue
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bm.faces.ensure_lookup_table()
+        doomed = [face for face in bm.faces if face.material_index in indices]
+        bmesh.ops.delete(bm, geom=doomed, context='FACES')
+        bm.to_mesh(mesh)
+        bm.free()
+        mesh.update()
+        # 删完面之后，空出来的材质槽要一起清掉，否则 usdc 里仍会多出空子集。
+        with bpy.context.temp_override(object=obj, active_object=obj, selected_objects=[obj]):
+            try:
+                bpy.ops.object.material_slot_remove_unused()
+            except RuntimeError as exc:
+                print(f"slot cleanup skipped for {obj.name}: {exc}")
+    seen = []
+    for name in dropped:
+        if name not in seen:
+            seen.append(name)
+    return seen
+
+
 def main():
     args = parse_args()
     usdz = os.path.abspath(args["usdz"])
@@ -201,6 +243,9 @@ def main():
         bpy.data.objects.remove(obj, do_unlink=True)
     for action in list(bpy.data.actions):
         bpy.data.actions.remove(action)
+
+    dropped = drop_subsets(meshes, [p for p in str(args.get("drop", "")).split(",") if p.strip()])
+    print(f"dropped subsets: {dropped}")
 
     # Decimate: apply through an override because modifier_apply needs an active object.
     for obj in meshes:
@@ -242,6 +287,7 @@ def main():
         "triangles_after": tri_after,
         "triangles_removed_ratio": round(1 - tri_after / tri_before, 4) if tri_before else 0,
         "materials_baked_flat": baked,
+        "dropped_subsets": dropped,
         "posed_bones": posed,
     }
     with open(report_path, "w", encoding="utf-8") as fh:

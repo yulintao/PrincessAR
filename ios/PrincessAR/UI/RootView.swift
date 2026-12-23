@@ -207,7 +207,7 @@ public struct RootView: View {
             .disabled(!(viewModel.state == .idle || viewModel.state == .dancing))
             .accessibilityIdentifier("danceButton")
 
-            // 配饰与商店都是"次级入口"，合成一排细胶囊，不跟舞蹈抢地盘。
+            // 配饰、镜头与商店都是"次级入口"，合成一排细胶囊，不跟舞蹈抢地盘。
             HStack(spacing: 8) {
                 Button {
                     viewModel.cycleAccessories()
@@ -223,6 +223,24 @@ public struct RootView: View {
                 }
                 .disabled(viewModel.state == .loading)
                 .accessibilityIdentifier("accessoryButton")
+
+                // 镜头：全身看身段、特写看脸。没有这一档，"眼睛改好了没有"根本看不见。
+                Button {
+                    viewModel.cycleCameraShot()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: viewModel.cameraShot == .closeUp
+                              ? "person.crop.circle.fill" : "person.crop.rectangle")
+                            .font(.system(size: 11, weight: .medium))
+                        Text("镜头 · \(viewModel.cameraShot.displayName)")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                }
+                .disabled(viewModel.state == .loading)
+                .accessibilityIdentifier("cameraShotButton")
 
                 Button {
                     showsShop = true

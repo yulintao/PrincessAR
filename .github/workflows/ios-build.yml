@@ -307,6 +307,8 @@ jobs:
               "ui-15-costume-ice.png",
               "ui-16-costume-moonlight.png",
               "ui-17-costume-ember.png",
+              # 特写帧：脸必须占住画面，否则"眼睛改好了没有"没有证据。
+              "ui-24-face-closeup.png",
           )]
           def subject_ratio(path):
               im = Image.open(path).convert("L")

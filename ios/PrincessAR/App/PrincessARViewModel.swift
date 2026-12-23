@@ -93,9 +93,19 @@ public final class PrincessARViewModel: ObservableObject {
         toast = "配饰：\(accessoryLayout.title)"
     }
 
+    // MARK: - 镜头（全身 / 特写）
+
+    /// 全身机位看身段，特写机位看脸。眼睛到底改没改好，只有特写帧判得出来。
+    @Published public private(set) var cameraShot: CameraShot = .fullBody
+
+    public func cycleCameraShot() {
+        cameraShot = cameraShot.next
+        if let arView { PreviewStageBuilder.focus(arView, closeUp: cameraShot == .closeUp) }
+        toast = "镜头：\(cameraShot.displayName)"
+    }
+
     /// 对话后端：能用 iOS 26 的设备端模型就用，否则退回确定性脚本。
     public lazy var persona: PersonaResponding = PersonaRouter.makeDefault()
-
     /// 让公主“出声”。设备端 TTS，不联网。
     private let speech = AVSpeechSynthesizer()
 

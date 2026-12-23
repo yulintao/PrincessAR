@@ -34,6 +34,12 @@ public struct PreviewStageLayout {
     public static let floorCenter = SIMD3<Float>(0, 0, -2.0)
     /// 主光方向（从相机右上方打向公主）。
     public static let keyLightDirection = SIMD3<Float>(-0.4, -0.8, 0.6)
+
+    /// 特写机位：脸上那一块要占满画面，才看得出眼睛是不是好看。
+    /// 全身机位离她 2.15 m，眼睛在屏幕上只有十几像素，"改配色"根本看不见效果。
+    /// 特写机位推到 0.85 m、抬到眉眼高度（模型 1.6 m，面部中心约 1.16 m）。
+    public static let cameraCloseUpPosition = SIMD3<Float>(0, 1.18, -1.15)
+    public static let cameraCloseUpLookAt = SIMD3<Float>(0, 1.15, -2.0)
 }
 
 public struct PreviewStageView: UIViewRepresentable {
@@ -227,8 +233,25 @@ enum PreviewStageBuilder {
         arView.scene.addAnchor(root)
     }
 
-    /// 舞台整体随配色换调子：背景、地台、轮廓光都跟着主题走。
-    /// 只换衣服不换场景时，三套配色在同一个深蓝背景里会显得"只是换了个滤镜"；
+    /// 把相机推近/拉回。只看姿势和镜头，不动模型，所以切换是瞬时的。
+    ///
+    /// 为什么要有这个：眼睛有没有变好看，全身机位根本判不出来——1.6 m 的人在
+    /// 手机上只有几百像素高，眼睛不到十来个像素。特写机位是唯一能"肉眼验收"的入口，
+    /// 也是真机上用户最想用的那个"看看她的脸"的动作。
+    @MainActor
+    static func focus(_ arView: ARView, closeUp: Bool) {
+        // 真机 AR 的相机由 ARKit 驱动，不能挪；只改预览舞台的相机。
+        guard case .nonAR = arView.cameraMode else { return }
+        guard let camera = arView.scene.findEntity(named: "Preview.camera") else { return }
+        let position = closeUp ? PreviewStageLayout.cameraCloseUpPosition
+                               : PreviewStageLayout.cameraPosition
+        let lookAt = closeUp ? PreviewStageLayout.cameraCloseUpLookAt
+                             : PreviewStageLayout.cameraLookAt
+        camera.position = position
+        camera.look(at: lookAt, from: position, relativeTo: nil)
+    }
+
+    /// 舞台整体随配色换调子：背景、地台、轮廓光都跟着主题走。    /// 只换衣服不换场景时，三套配色在同一个深蓝背景里会显得"只是换了个滤镜"；
     /// 让环境一起变，换装才像真的换了个场景。
     @MainActor
     static func stageLook(_ arView: ARView, theme: CostumeTheme) {
@@ -310,14 +333,23 @@ enum PreviewStageBuilder {
                 // 子集名按最长前缀认部位，换装时只换颜色、不换网格，所以是瞬时的。
                 model.materials = (0..<slots).map { index in
                     let slot = PreviewPalette.slots[index % PreviewPalette.slots.count]
+                    let part = CostumeTheme.part(forSlotNamed: slot.name)
                     // 收起来的配饰不换色，直接压成 alpha 0：地台阴影同理，
                     // 半透明颜色在 iOS 17 上是会真的混合的，贴图 alpha 才不会。
-                    if let part = CostumeTheme.part(forSlotNamed: slot.name), layout.isHidden(part) {
+                    if let part, layout.isHidden(part) {
                         return invisibleMaterial()
                     }
+                    // 颜色之外再给部位一份"手感"：虹膜的低粗糙金属、眼神光的自发光。
+                    // 没有贴图的模型上，这一层比颜色更能救眼睛。
+                    let sheen = part.map { theme.sheen(for: $0) }
+                        ?? (metallic: false, roughness: Float(slot.roughness), emissive: nil)
                     var material = SimpleMaterial(color: theme.slotColor(name: slot.name, index: index),
-                                                  isMetallic: false)
-                    material.roughness = .float(Float(slot.roughness))
+                                                  isMetallic: sheen.metallic)
+                    material.roughness = .float(sheen.roughness)
+                    if let emissive = sheen.emissive {
+                        material.emissiveColor = UIColor(red: emissive.0, green: emissive.1,
+                                                         blue: emissive.2, alpha: 1)
+                    }
                     return material
                 }
                 entity.components.set(model)

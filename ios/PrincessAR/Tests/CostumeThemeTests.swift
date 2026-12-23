@@ -17,7 +17,12 @@ final class CostumeThemeTests: XCTestCase {
         XCTAssertEqual(CostumeTheme.part(forSlotNamed: "裙2_flat"), .skirt)
         XCTAssertEqual(CostumeTheme.part(forSlotNamed: "白目_flat"), .eyeWhite)
         XCTAssertEqual(CostumeTheme.part(forSlotNamed: "目_flat"), .iris)
-        XCTAssertEqual(CostumeTheme.part(forSlotNamed: "冰冠_flat"), .crown)
+        // 眼神光是独立部位：以前把它和虹膜算成同一块深蓝平色，眼睛就成了两条黑杠。
+        XCTAssertEqual(CostumeTheme.part(forSlotNamed: "目光_flat"), .eyeHighlight)
+        XCTAssertEqual(CostumeTheme.part(forSlotNamed: "星目_flat"), .eyeHighlight)
+        // 冰冠与头饰已从资产里删掉，这些名字不该再被认成任何部位。
+        XCTAssertNil(CostumeTheme.part(forSlotNamed: "冰冠_flat"))
+        XCTAssertNil(CostumeTheme.part(forSlotNamed: "头饰_flat"))
         XCTAssertEqual(CostumeTheme.part(forSlotNamed: "毛领_flat"), .fur)
         XCTAssertEqual(CostumeTheme.part(forSlotNamed: "披风_flat"), .cloak)
         XCTAssertEqual(CostumeTheme.part(forSlotNamed: "睫眉_flat"), .brow)
@@ -85,6 +90,30 @@ final class CostumeThemeTests: XCTestCase {
         var ir: CGFloat = 0, ig: CGFloat = 0, ib: CGFloat = 0, ia: CGFloat = 0
         iris.getRed(&ir, green: &ig, blue: &ib, alpha: &ia)
         XCTAssertLessThan(ir, 0.2, "瞳仁不够深，远看就是一双空眼")
+    }
+
+    func testEyeHighlightIsBrighterThanTheIrisAndSelfLit() {
+        // 眼睛好不好看不只是颜色：虹膜靠低粗糙金属接住主光，眼神光靠自发光，
+        // 这两项没有贴图也能让眼睛"活"起来，所以必须锁住。
+        let ice = CostumeTheme.iceRealm
+        let highlight = ice.slotColor(name: "目光_flat", index: 6)
+        let iris = ice.slotColor(name: "目_flat", index: 5)
+        var hr: CGFloat = 0, hg: CGFloat = 0, hb: CGFloat = 0, ha: CGFloat = 0
+        var ir2: CGFloat = 0, ig2: CGFloat = 0, ib2: CGFloat = 0, ia2: CGFloat = 0
+        highlight.getRed(&hr, green: &hg, blue: &hb, alpha: &ha)
+        iris.getRed(&ir2, green: &ig2, blue: &ib2, alpha: &ia2)
+        XCTAssertGreaterThan(hr + hg + hb, ir2 + ig2 + ib2 + 1.5,
+                             "眼神光比虹膜亮不了多少，那点高光会被吃掉")
+
+        let irisSheen = ice.sheen(for: .iris)
+        XCTAssertTrue(irisSheen.metallic, "虹膜要有一点金属感，才能接住主光形成高光点")
+        XCTAssertLessThan(irisSheen.roughness, 0.2, "虹膜太粗糙就没有高光了")
+        XCTAssertNil(irisSheen.emissive, "虹膜不该自发光，会变成一块平板")
+
+        let highlightSheen = ice.sheen(for: .eyeHighlight)
+        XCTAssertNotNil(highlightSheen.emissive, "眼神光必须自发光，否则和虹膜同亮度")
+        let browSheen = ice.sheen(for: .brow)
+        XCTAssertFalse(browSheen.metallic, "睫毛不能金属化，会变成两条银线")
     }
 
     func testEachThemeHasItsOwnStageMood() {
