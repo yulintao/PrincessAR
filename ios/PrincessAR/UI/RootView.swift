@@ -10,8 +10,10 @@ import SwiftUI
 public struct RootView: View {
 
     @StateObject private var viewModel = PrincessARViewModel()
+    @StateObject private var purchaseCenter = PurchaseCenter()
     @State private var showsDancePicker = false
     @State private var showsChat = false
+    @State private var showsShop = false
     @State private var showsOnboarding = OnboardingTips.shouldShow()
 
     public init() {}
@@ -29,7 +31,12 @@ public struct RootView: View {
             }
 
             VStack {
+                // 商店面板挂在状态条这一层：RootView 根层已经挂了对话 sheet，
+                // 同一视图叠两个 .sheet 只有最后一个能弹，所以每个面板各找一个宿主视图。
                 topStatus
+                    .sheet(isPresented: $showsShop) {
+                        ShopSheetView(center: purchaseCenter, isPresented: $showsShop)
+                    }
                 if !PrincessARViewModel.isARSupported {
                     previewBadge
                     // 装载探针：CI 截图里能直接读到"卡在第几步、等了几秒"。
@@ -199,6 +206,21 @@ public struct RootView: View {
             }
             .disabled(!(viewModel.state == .idle || viewModel.state == .dancing))
             .accessibilityIdentifier("danceButton")
+
+            // 商店入口做成一枚细胶囊：内购不是主操作，不该跟舞蹈抢同一块地盘。
+            Button {
+                showsShop = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "bag.fill").font(.system(size: 11, weight: .medium))
+                    Text("商店 · \(StoreCatalog.displayCount)")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+            }
+            .accessibilityIdentifier("shopButton")
 
             // 语音链路的状态：听到了什么、听懂了什么、为什么没听懂。
             // 不给这行字的话，"语音没反应"就只剩猜。

@@ -299,6 +299,37 @@ jobs:
                   f"every stage screenshot has a near-black centre (max luma "
                   f"{max(lumas.values()):.1f}) — the stage never rendered anything"
               )
+          # 第六条：中央"亮起来"还不够——必须有一块明显比背景亮的主体。
+          # 之前的坑是舞台、背幕、地台都渲染成功了，但公主本身因为材质引用断裂整块不画，
+          # 画面照样有亮度。这里用"主体像素占比"把这个缺口堵上。
+          subject_paths = [p for p in paths if os.path.basename(p) in (
+              "ui-11-preview-princess.png",
+              "ui-15-costume-ice.png",
+              "ui-16-costume-moonlight.png",
+              "ui-17-costume-ember.png",
+          )]
+          def subject_ratio(path):
+              im = Image.open(path).convert("L")
+              w, h = im.size
+              crop = im.crop((int(w * 0.22), int(h * 0.20), int(w * 0.78), int(h * 0.72)))
+              hist = crop.histogram()
+              total = sum(hist) or 1
+              # 主体是浅色（皮肤、白裙、冰蓝），背景与背幕压在 90 以下。
+              bright = sum(hist[110:])
+              return bright / total
+          ratios = {p: subject_ratio(p) for p in subject_paths}
+          for p, ratio in ratios.items():
+              print(f"subject coverage {p} = {ratio * 100:.1f}%")
+          if len(ratios) < len(subject_paths):
+              failures.append(
+                  f"subject frames missing: expected {len(subject_paths)}, got {len(ratios)}"
+              )
+          elif min(ratios.values()) < 0.008:
+              worst = min(ratios, key=ratios.get)
+              failures.append(
+                  f"{worst}: only {ratios[worst] * 100:.1f}% of the centre is bright — "
+                  "the princess is not in the frame (stage rendered, character did not)"
+              )
           if failures:
               print("\n".join(failures))
               sys.exit(1)

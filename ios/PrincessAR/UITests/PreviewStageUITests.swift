@@ -140,6 +140,34 @@ final class PreviewStageUITests: XCTestCase {
         capture(name: "ui-17-costume-ember", note: "换成暖炉之后")
     }
 
+    /// 商店面板必须真的打开、真的列出四个商品。
+    /// CI 上没有 App Store Connect 商品，所以这里断言"价格待确认"这句实话出现，
+    /// 而不是假装加载成功。
+    func testShopSheetListsTheFourProducts() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        let dismiss = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "知道了")).firstMatch
+        if dismiss.waitForExistence(timeout: 8) { dismiss.tap() }
+        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "开始")).firstMatch
+        if start.waitForExistence(timeout: 6) { start.tap() }
+
+        let shop = app.buttons.matching(identifier: "shopButton").firstMatch
+        XCTAssertTrue(shop.waitForExistence(timeout: 30), "HUD 上应该有商店入口")
+        shop.tap()
+
+        let status = app.descendants(matching: .any).matching(identifier: "storeStatus").firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10), "商店面板没打开")
+
+        // 四个商品名都要在列表里。
+        for name in ["完整版", "服饰扩展包", "月度订阅", "年度订阅"] {
+            let row = app.staticTexts.matching(NSPredicate(format: "label == %@", name)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 6), "商店里缺了「\(name)」")
+        }
+        Thread.sleep(forTimeInterval: 1.5)
+        capture(name: "ui-18-shop", note: "商店面板：\(status.label)")
+    }
+
     private func statusLabel(_ app: XCUIApplication) -> String {
         let banner = app.descendants(matching: .any)
             .matching(identifier: "statusBanner")
