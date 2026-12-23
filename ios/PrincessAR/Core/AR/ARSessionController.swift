@@ -39,6 +39,10 @@ public final class ARSessionController: NSObject {
     public private(set) var lastError: SessionError?
 
     private let session: ARSessionBacking
+    private let permission: CameraPermissionRequesting
+    /// 可用性判定也是可注入的：CI 的模拟器恒为 unsupportedDevice，
+    /// 不注入就永远测不到"没授权 → 去申请 → 申请成功"这条真机主路径。
+    private let availabilityProvider: () -> ARAvailability
     private var observers: [(ARSessionController.Event) -> Void] = []
 
     public enum Event: Equatable {
@@ -50,8 +54,12 @@ public final class ARSessionController: NSObject {
         case failed(String)
     }
 
-    public init(session: ARSessionBacking = ARSession()) {
+    public init(session: ARSessionBacking = ARSession(),
+                permission: CameraPermissionRequesting = SystemCameraPermission(),
+                availability: @escaping () -> ARAvailability = { ARAvailabilityEvaluator.current }) {
         self.session = session
+        self.permission = permission
+        self.availabilityProvider = availability
         super.init()
         session.delegate = self
     }
@@ -74,11 +82,41 @@ public final class ARSessionController: NSObject {
 
     @discardableResult
     public func startSession(configuration: ARWorldTrackingConfiguration = ARSessionController.makeConfiguration()) throws -> ARWorldTrackingConfiguration {
-        let availability = ARAvailabilityEvaluator.current
+        let availability = availabilityProvider()
         guard availability.canStartSession else {
             lastError = .notAvailable(availability)
             throw SessionError.notAvailable(availability)
         }
+        return try run(configuration)
+    }
+
+    /// **真机首次启动的唯一正确入口**：先申请相机权限，拿到授权再启动会话。
+    ///
+    /// 之前这里只有上面那个同步版本，它用 `.cameraNotDetermined` 直接拒绝启动——
+    /// 而 ARKit 的相机授权弹窗恰恰是 `session.run` 才触发的，于是弹窗永远不会出现，
+    /// `ARView` 停在纯黑背景上，界面只剩一句"AR 暂不可用"。
+    /// 用户装到 iPhone 上看到的"黑屏 + AR 不可用"就是这个死循环。
+    @discardableResult
+    public func startSessionRequestingCamera(
+        configuration: ARWorldTrackingConfiguration = ARSessionController.makeConfiguration()
+    ) async throws -> ARWorldTrackingConfiguration {
+        var availability = availabilityProvider()
+        if availability == .cameraNotDetermined {
+            let granted = await permission.requestCameraAccess()
+            availability = granted
+                ? ARAvailabilityEvaluator.evaluate(worldTrackingSupported: ARWorldTrackingConfiguration.isSupported,
+                                                   cameraAuthorization: .authorized)
+                : .cameraDenied
+        }
+        guard availability.canStartSession else {
+            lastError = .notAvailable(availability)
+            throw SessionError.notAvailable(availability)
+        }
+        return try run(configuration)
+    }
+
+    /// 真正把会话跑起来。授权与否的判定留给上面两个入口，这里只做"能不能重复启动"的守门。
+    private func run(_ configuration: ARWorldTrackingConfiguration) throws -> ARWorldTrackingConfiguration {
         guard !isRunning else {
             lastError = .alreadyRunning
             throw SessionError.alreadyRunning

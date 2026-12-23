@@ -1916,3 +1916,46 @@ App 本体免费、四个内购/订阅商品（年度订阅中国大陆档位 ¥
 
 **证据链**：离线渲染 `r5/tidy_full.png`（删头饰前）与 `r5/tidy_nocrown.png`（删冰冠后）逐帧肉眼比对。
 CI 全绿与截图核对见下一节记录。
+
+### 23. 真机黑屏：相机权限从来没被申请过
+
+用户装到 iPhone 上之后反馈：**屏幕全黑，显示"AR 不可用"**。
+
+根因不在渲染，在启动顺序：
+
+- `RootView` 用静态 `PrincessARViewModel.isARSupported` 选画布。真机上
+  `ARWorldTrackingConfiguration.isSupported` 是 **true**，所以永远走 AR 分支，
+  预览兜底在真机上等于被关闭；
+- `ARSessionController.startSession()` 先看 `ARAvailabilityEvaluator.current`，
+  全新安装时相机状态是 `.notDetermined`，`canStartSession == false`，
+  于是**直接抛错、从不 `session.run`**；
+- 而 iOS 的相机授权弹窗恰恰是 `session.run` 才触发的。于是形成死循环：
+  没授权 → 不跑会话 → 不弹窗 → 永远没授权。ARView 没有相机流，就是纯黑。
+
+修法四条：
+
+1. 新增 `Core/AR/CameraPermission.swift`（`CameraPermissionRequesting` +
+   `SystemCameraPermission`），把"申请相机"做成可注入的协议——CI 的模拟器
+   既没摄像头也没人能点系统弹窗，不抽象就永远测不到这条主路径。
+2. `ARSessionController` 新增 `startSessionRequestingCamera()`：`.notDetermined`
+   时先 `requestCameraAccess()`，授权成功再跑会话；拒绝就带 `.cameraDenied` 抛出。
+   可用性判定也改成可注入（`availability:` 闭包），测试能覆盖四种分支。
+3. `PrincessARViewModel.start()` 改走新入口；失败时 `fallBackToPreview(after:)`：
+   `isPreviewMode = true`、`previewReason` 分类（相机权限 / 设备不支持 / 会话失败）、
+   清掉 `errorMessage`（不再弹"AR 暂时不可用"这种没有下一步的死胡同弹窗）。
+   `startPreviewStage(force:)` 放宽入口：允许从 `.detecting`/`.error` 接进来，
+   并且 `isPreviewMode` 已为 true 时也能启动——否则兜底自己被 guard 锁死。
+4. `RootView` 改用动态 `viewModel.usesPreviewStage` 选画布；预览徽标按原因分文案，
+   "相机未开启"时多一个「去设置」按钮（`UIApplication.openSettingsURLString`），
+   用户能自己把权限打开再回来。
+
+回归测试（`Tests/ARSessionTests.swift` 追加）：
+
+- `testNotDeterminedAsksForCameraThenStarts`：未授权 → 申请一次 → 会话真的跑起来；
+- `testDeniedCameraThrowsAndDoesNotRun`：拒授权必须抛 `.cameraDenied` 且不启动；
+- `testAuthorizedSkipsThePermissionPrompt`：已授权不再打扰；
+- `testUnsupportedDeviceDoesNotAskForCamera`：不支持设备连问都不问；
+- `ARFallbackToPreviewTests`：相机拒了必须切预览 + 原因可读 + 不弹死胡同弹窗。
+
+**这一节还没有 CI 证据**：当前执行环境里没有推送凭据（Windows 本机当时掉线），
+代码已完整写好并生成了补丁，等 CI 跑过再补 run id 与截图。

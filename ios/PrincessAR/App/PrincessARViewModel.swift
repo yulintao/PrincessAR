@@ -309,16 +309,20 @@ public final class PrincessARViewModel: ObservableObject {
         }
     }
 
-    /// 启动：检查可用性 → 装载模型 → 启动 AR 会话。
+    /// 启动：申请相机权限 → 启动 AR 会话 → 装载模型。
+    ///
+    /// 顺序很重要：以前是先判可用性再启动，而"未授权"这一档直接被判成不可用，
+    /// 于是授权弹窗永远不会出现——真机首次启动就是一块黑板加一句"AR 不可用"。
     public func start() async {
         guard stateMachine.state == .loading else { return }
         stateMachine.transition(to: .detecting, reason: "app start")
 
         do {
-            let configuration = try sessionController.startSession()
+            let configuration = try await sessionController.startSessionRequestingCamera()
             _ = configuration
         } catch {
-            stateMachine.fail("AR 不可用：\(error)")
+            // 起不来也不能留一块黑板：直接把预览舞台接管过来，把原因写清楚。
+            await fallBackToPreview(after: error)
             return
         }
 
@@ -333,17 +337,52 @@ public final class PrincessARViewModel: ObservableObject {
         }
     }
 
+    // MARK: - AR 兜底
+
+    /// 预览兜底的原因。界面据此换文案：是"设备不支持"，还是"相机没开"。
+    @Published public private(set) var previewReason: String = ""
+
+    /// 该用哪块画布。设备不支持 AR、或者 AR 起不来（多为相机权限）都走预览舞台。
+    public var usesPreviewStage: Bool { isPreviewMode || !Self.isARSupported }
+
+    /// AR 起不来时的兜底：切到预览舞台，并把原因说成人话。
+    /// 绝不允许"停在一个黑 ARView 上报错"——那就是用户装到 iPhone 上看到的东西。
+    func fallBackToPreview(after error: Error) async {
+        if case let ARSessionController.SessionError.notAvailable(availability) = error {
+            switch availability {
+            case .cameraDenied, .cameraRestricted, .cameraNotDetermined:
+                previewReason = "相机权限未开启"
+            case .unsupportedDevice:
+                previewReason = "此设备不支持 AR"
+            case .available:
+                previewReason = "AR 会话未能启动"
+            }
+        } else {
+            previewReason = "AR 会话未能启动"
+        }
+        errorMessage = nil            // 不弹「AR 暂时不可用」这种死胡同弹窗
+        isPreviewMode = true
+        statusMessage = "\(previewReason) · 已切到预览舞台"
+    }
+
     /// 预览舞台的启动路径：不碰 ARSession，直接把公主立到台上。
     ///
     /// 和 `start()` 的区别只有"不启动 AR 会话、不做射线放置"，
     /// 装载、动作注册、状态机迁移全部复用，避免出现两套互不相干的逻辑。
-    public func startPreviewStage() async {
-        guard !Self.isARSupported else { return } // 能跑 AR 就别抢 AR 的活
+    /// - Parameter force: AR 已经起不来（没相机权限、会话报错）时为 true：
+    ///   这时 `isARSupported` 仍是 true，不 force 的话预览根本不会启动，屏幕继续黑。
+    public func startPreviewStage(force: Bool = false) async {
+        // isPreviewMode 已经为 true 说明是 AR 失败后的兜底，这时 isARSupported 仍是 true。
+        guard force || isPreviewMode || !Self.isARSupported else { return }
         isPreviewMode = true
-        guard stateMachine.state == .loading else { return }
+        // 允许从 detecting / error 接进来：AR 失败时状态机就停在那两档，
+        // 只认 loading 等于把兜底路径自己锁死。
+        guard [SceneState.loading, .detecting, .error].contains(stateMachine.state) else { return }
         stageClockStart = Date()
         stageDiag = ""
-        stateMachine.transition(to: .detecting, reason: "preview stage")
+        if stateMachine.state != .detecting {
+            stateMachine.transition(to: .detecting, reason: "preview stage")
+        }
 
         // 解码放在它自己的任务里，本体每秒检查一次。
         // 这样"到底等了几秒"是可见的（stageDiag），而不是一个看不见的 await 黑洞。

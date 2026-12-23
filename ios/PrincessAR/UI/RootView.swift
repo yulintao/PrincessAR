@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 public struct RootView: View {
 
@@ -22,11 +23,14 @@ public struct RootView: View {
         ZStack {
             // 能跑 AR 就走 AR；跑不了的（模拟器、无 ARKit 机型）走预览舞台，
             // 否则用户只能看到一块黑板。
-            if PrincessARViewModel.isARSupported {
-                ARContainerView(viewModel: viewModel)
+            // 用 `usesPreviewStage` 而不是静态 `isARSupported`：真机上 ARKit 是支持的，
+            // 但相机权限没给时 AR 起不来——那种情况下必须让预览舞台顶上，
+            // 否则用户看到的就是一块黑屏加一句"AR 不可用"。
+            if viewModel.usesPreviewStage {
+                PreviewStageView(viewModel: viewModel)
                     .ignoresSafeArea()
             } else {
-                PreviewStageView(viewModel: viewModel)
+                ARContainerView(viewModel: viewModel)
                     .ignoresSafeArea()
             }
 
@@ -37,7 +41,7 @@ public struct RootView: View {
                     .sheet(isPresented: $showsShop) {
                         ShopSheetView(center: purchaseCenter, isPresented: $showsShop)
                     }
-                if !PrincessARViewModel.isARSupported {
+                if viewModel.usesPreviewStage {
                     previewBadge
                     // 装载探针：CI 截图里能直接读到"卡在第几步、等了几秒"。
                     if viewModel.isPreviewMode && !viewModel.stageDiag.isEmpty {
@@ -108,18 +112,38 @@ public struct RootView: View {
     }
 
     /// 预览模式说明：不能让人误以为这就是 AR 效果。
+    /// 文案要区分原因：设备不支持 AR ≠ 相机权限没开。后者必须给一个能自己修的入口，
+    /// 否则用户只看到"AR 不可用"，没有任何下一步。
     private var previewBadge: some View {
         HStack(spacing: 8) {
             Image(systemName: "viewfinder")
                 .font(.system(size: 12, weight: .semibold))
-            Text("预览模式 · 此设备不支持 AR")
+            Text(badgeText)
                 .font(.system(size: 12, weight: .medium))
+            if viewModel.previewReason == "相机权限未开启" {
+                Button("去设置") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .accessibilityIdentifier("openCameraSettingsButton")
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(Color.black.opacity(0.6), in: Capsule())
         .foregroundStyle(.white)
         .accessibilityIdentifier("previewBadge")
+    }
+
+    private var badgeText: String {
+        switch viewModel.previewReason {
+        case "相机权限未开启": return "预览模式 · 相机未开启"
+        case "此设备不支持 AR": return "预览模式 · 此设备不支持 AR"
+        case "AR 会话未能启动": return "预览模式 · AR 未能启动"
+        default: return "预览模式 · 非 AR 舞台"
+        }
     }
 
     private var statusIcon: String {        switch viewModel.state {
