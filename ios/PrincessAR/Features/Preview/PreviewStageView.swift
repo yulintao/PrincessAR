@@ -331,7 +331,9 @@ enum PreviewStageBuilder {
                 // 不管资产自带几颗材质，一律按调色表重铺：资产本身几乎单色，
                 // 直接用就是"一团白"，看不出裙/披风/饰件的层次。
                 // 子集名按最长前缀认部位，换装时只换颜色、不换网格，所以是瞬时的。
-                model.materials = (0..<slots).map { index -> Material in
+                // 显式写 RealityKit.Material：裸 `Material` 在这个文件里会因为
+                // 别的同名类型而 ambiguous（CI 已经这么红过一次）。
+                model.materials = (0..<slots).map { index -> RealityKit.Material in
                     let slot = PreviewPalette.slots[index % PreviewPalette.slots.count]
                     let part = CostumeTheme.part(forSlotNamed: slot.name)
                     // 收起来的配饰不换色，直接压成 alpha 0：地台阴影同理，
