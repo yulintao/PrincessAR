@@ -10,6 +10,8 @@ import ARKit
 import simd
 import XCTest
 
+@testable import PrincessAR
+
 @MainActor
 final class ARPlacementEstimateTests: XCTestCase {
 
