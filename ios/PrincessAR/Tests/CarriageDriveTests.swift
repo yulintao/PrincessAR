@@ -7,6 +7,11 @@ import simd
 final class CarriageDriveTests: XCTestCase {
     private let geometry = CarriageGeometry.blockout
 
+    /// 自己算模长，不赌 simd 的 `length` 在不同 SDK 上的导入名。
+    private func norm(_ v: SIMD3<Float>) -> Float {
+        (v.x * v.x + v.y * v.y + v.z * v.z).squareRoot()
+    }
+
     func testForwardVectorPointsWhereTheNoseFaces() {
         // 车头在 Blender 里朝 +Y，转成 USD 后指 −Z；facingYaw = −π/2 把它掰到 +X，
         // 也就是"进场的方向"。驱车必须沿这个方向走，而不是侧着平移。
@@ -14,14 +19,14 @@ final class CarriageDriveTests: XCTestCase {
         XCTAssertEqual(forward.x, 1.0, accuracy: 1e-4, "默认朝向的车头应该指向 +X")
         XCTAssertEqual(forward.y, 0.0, accuracy: 1e-4)
         XCTAssertEqual(forward.z, 0.0, accuracy: 1e-4)
-        XCTAssertEqual(length(forward), 1.0, accuracy: 1e-4, "方向向量必须归一")
+        XCTAssertEqual(norm(forward), 1.0, accuracy: 1e-4, "方向向量必须归一")
     }
 
     func testEveryYawGivesAUnitForwardVector() {
         for degrees in stride(from: -180.0, through: 180.0, by: 30.0) {
             var g = CarriageGeometry.blockout
             g.facingYaw = Float(degrees) * .pi / 180
-            XCTAssertEqual(length(g.forwardVector), 1.0, accuracy: 1e-4,
+            XCTAssertEqual(norm(g.forwardVector), 1.0, accuracy: 1e-4,
                            "yaw=\(degrees) 时方向不归一，车会越走越偏")
         }
     }
