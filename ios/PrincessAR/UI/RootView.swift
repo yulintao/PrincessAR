@@ -207,20 +207,37 @@ public struct RootView: View {
             .disabled(!(viewModel.state == .idle || viewModel.state == .dancing))
             .accessibilityIdentifier("danceButton")
 
-            // 商店入口做成一枚细胶囊：内购不是主操作，不该跟舞蹈抢同一块地盘。
-            Button {
-                showsShop = true
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "bag.fill").font(.system(size: 11, weight: .medium))
-                    Text("商店 · \(StoreCatalog.displayCount)")
-                        .font(.system(size: 11, weight: .medium))
+            // 配饰与商店都是"次级入口"，合成一排细胶囊，不跟舞蹈抢地盘。
+            HStack(spacing: 8) {
+                Button {
+                    viewModel.cycleAccessories()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "scissors").font(.system(size: 11, weight: .medium))
+                        Text("配饰 · \(viewModel.accessoryLayout.title)")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.ultraThinMaterial, in: Capsule())
+                .disabled(viewModel.state == .loading)
+                .accessibilityIdentifier("accessoryButton")
+
+                Button {
+                    showsShop = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bag.fill").font(.system(size: 11, weight: .medium))
+                        Text("商店 · \(StoreCatalog.displayCount)")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                }
+                .accessibilityIdentifier("shopButton")
             }
-            .accessibilityIdentifier("shopButton")
 
             // 语音链路的状态：听到了什么、听懂了什么、为什么没听懂。
             // 不给这行字的话，"语音没反应"就只剩猜。

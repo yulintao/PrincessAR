@@ -72,9 +72,25 @@ public final class PrincessARViewModel: ObservableObject {
             toast = "还没把公主放到舞台上，先点一下地面/等她出现"
             return
         }
-        PreviewStageBuilder.costumeLook(entity, theme: costumeTheme)
+        PreviewStageBuilder.costumeLook(entity, theme: costumeTheme, layout: accessoryLayout)
         if let arView { PreviewStageBuilder.stageLook(arView, theme: costumeTheme) }
         toast = "换装：\(costumeTheme.displayName)"
+    }
+
+    // MARK: - 配饰（§4.10）
+
+    /// 披风 / 毛领 / 冰冠 / 头饰的取舍。四档：全开 → 无披风 → 无披风·无毛领 → 素装。
+    /// 和配色是两个维度：三套配色 × 四档配饰 = 十二种搭配。
+    @Published public private(set) var accessoryLayout: AccessoryLayout = .all
+
+    public func cycleAccessories() {
+        accessoryLayout = accessoryLayout.next
+        guard let entity = princess.entity else {
+            toast = "还没把公主放到舞台上，先点一下地面/等她出现"
+            return
+        }
+        PreviewStageBuilder.costumeLook(entity, theme: costumeTheme, layout: accessoryLayout)
+        toast = "配饰：\(accessoryLayout.title)"
     }
 
     /// 对话后端：能用 iOS 26 的设备端模型就用，否则退回确定性脚本。
@@ -396,8 +412,7 @@ public final class PrincessARViewModel: ObservableObject {
         try placementManager.placePrincess(entity, at: PreviewStageLayout.princessPosition, in: arView)
         // 低模没有贴图，材质引用是断的——RealityKit 会整块不画。按子集套配色表：
         // 深蓝打底 / 冰蓝外裙 / 金饰 / 银发 / 冰晶冠，而不是整身一团白。
-        PreviewStageBuilder.costumeLook(entity, theme: costumeTheme)
-        // 舞台调子（背景/地台/轮廓光）跟着配色走；真机 AR 里这一步会自己跳过。
+        PreviewStageBuilder.costumeLook(entity, theme: costumeTheme, layout: accessoryLayout)
         PreviewStageBuilder.stageLook(arView, theme: costumeTheme)
         // 直接把“她到底在不在场景里”记进探针：`scene == nil` 说明被挂到了已移除的锚点上，
         // 那种情况下截图永远等不到人，光看状态机是看不出来的。

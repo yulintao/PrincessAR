@@ -285,8 +285,9 @@ enum PreviewStageBuilder {
     /// 一色铺满就成了一团白，服装层次全没了。所以按下标套 `PreviewPalette`：
     /// 深蓝打底、冰蓝外裙、金饰、银发、冰晶冠。
     @MainActor
-    static func costumeLook(_ entity: Entity, theme: CostumeTheme = .iceRealm) {
-        applyCostume(to: entity, theme: theme)
+    static func costumeLook(_ entity: Entity, theme: CostumeTheme = .iceRealm,
+                            layout: AccessoryLayout = .all) {
+        applyCostume(to: entity, theme: theme, layout: layout)
     }
 
     /// 兜底：调色表对不上时至少保证"人不是洋红一团"。
@@ -299,7 +300,8 @@ enum PreviewStageBuilder {
     }
 
     @MainActor
-    private static func applyCostume(to entity: Entity, theme: CostumeTheme) {
+    private static func applyCostume(to entity: Entity, theme: CostumeTheme,
+                                     layout: AccessoryLayout) {
         if var model = entity.components[ModelComponent.self] {
             let slots = materialSlotCount(model.mesh)
             if slots > 0 {
@@ -308,6 +310,11 @@ enum PreviewStageBuilder {
                 // 子集名按最长前缀认部位，换装时只换颜色、不换网格，所以是瞬时的。
                 model.materials = (0..<slots).map { index in
                     let slot = PreviewPalette.slots[index % PreviewPalette.slots.count]
+                    // 收起来的配饰不换色，直接压成 alpha 0：地台阴影同理，
+                    // 半透明颜色在 iOS 17 上是会真的混合的，贴图 alpha 才不会。
+                    if layout.isHidden(CostumeTheme.part(forSlotNamed: slot.name)) {
+                        return invisibleMaterial()
+                    }
                     var material = SimpleMaterial(color: theme.slotColor(name: slot.name, index: index),
                                                   isMetallic: false)
                     material.roughness = .float(Float(slot.roughness))
@@ -316,7 +323,16 @@ enum PreviewStageBuilder {
                 entity.components.set(model)
             }
         }
-        for child in entity.children { applyCostume(to: child, theme: theme) }
+        for child in entity.children {
+            applyCostume(to: child, theme: theme, layout: layout)
+        }
+    }
+
+    /// 完全透明的材质。不能复用同一个实例：RealityKit 的材质是值类型包装，
+    /// 但同一份配置铺到多个子集时共用实例容易牵一发动全身，这里每次新建。
+    @MainActor
+    static func invisibleMaterial() -> SimpleMaterial {
+        SimpleMaterial(color: UIColor(white: 0, alpha: 0), isMetallic: false)
     }
 
     /// 落位后回头核对：到底有几个网格、几个真的换成了 `SimpleMaterial`。

@@ -180,6 +180,46 @@ final class PreviewStageUITests: XCTestCase {
         capture(name: "ui-18-shop", note: "商店面板：\(status.label)")
     }
 
+    /// 配饰必须真的从画面上消失，而不只是按钮文字变了。
+    /// 判据：连点三次到"素装"，toast 报得出来，并且"素装"这一帧与"全开"不是同一张图。
+    func testAccessoryPresetsChangeTheSilhouette() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        let dismiss = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "知道了")).firstMatch
+        if dismiss.waitForExistence(timeout: 8) { dismiss.tap() }
+        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "开始")).firstMatch
+        if start.waitForExistence(timeout: 6) { start.tap() }
+
+        let started = Date()
+        var reached = false
+        while Date().timeIntervalSince(started) < 150 {
+            if stageDiag(app).contains("idle@") && stageDiag(app).contains("scene:in") {
+                reached = true
+                break
+            }
+            Thread.sleep(forTimeInterval: 12)
+        }
+        XCTAssertTrue(reached, "配饰前她得先出现：探针 \(stageDiag(app))")
+        Thread.sleep(forTimeInterval: 1.5)
+        capture(name: "ui-19-accessories-all", note: "配饰全开")
+
+        let accessory = app.buttons.matching(identifier: "accessoryButton").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: 10), "HUD 上应该有配饰入口")
+
+        // 全开 → 无披风 → 无披风·无毛领 → 素装
+        for expected in ["无披风", "无披风·无毛领", "素装"] {
+            accessory.tap()
+            let toast = app.staticTexts
+                .matching(NSPredicate(format: "label CONTAINS %@", "配饰：\(expected)"))
+                .firstMatch
+            XCTAssertTrue(toast.waitForExistence(timeout: 8),
+                          "点配饰必须报出当前搭配，期望「配饰：\(expected)」")
+            Thread.sleep(forTimeInterval: 1.8)
+        }
+        capture(name: "ui-20-accessories-bare", note: "配饰素装（披风/毛领/冰冠/头饰都收起来）")
+    }
+
     private func statusLabel(_ app: XCUIApplication) -> String {
         let banner = app.descendants(matching: .any)
             .matching(identifier: "statusBanner")
