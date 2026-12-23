@@ -29,12 +29,17 @@ sys.path.insert(0, os.path.join(PROJECT_ROOT, "tools"))
 def parse_args():
     argv = sys.argv
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
-    args = {"ratio": 0.10, "texture": 512}
+    # 默认把骨架当前的姿势烘进网格（`--pose {}`）：源模型的 rest pose 是 T 字平举，
+    # 一删骨架就退回晾衣架造型；骨架的 pose 恰好是双臂自然下垂/叉腰。
+    # 传 `--pose none` 才是"要 rest pose"。
+    args = {"ratio": 0.10, "texture": 512, "pose": "{}"}
     for i, token in enumerate(argv):
         if token.startswith("--") and i + 1 < len(argv):
             args[token[2:]] = argv[i + 1]
     args["ratio"] = float(args["ratio"])
     args["texture"] = int(args["texture"])
+    if str(args["pose"]).strip().lower() in ("none", "rest", ""):
+        args["pose"] = None
     return args
 
 
@@ -122,6 +127,44 @@ def bake_flat_colours(meshes):
     return len(cache)
 
 
+def bake_pose(meshes, armatures, pose_json):
+    """把骨骼摆成一个自然姿势，再把形变烘进网格。
+
+    为什么要这一步：源模型是 T/A-pose（双臂平举），直接拿来展示像晾衣架。
+    低模又不像全精度资产那样保留 772 根骨头，运行时掰不动，所以只能在烘焙这一步
+    把"手臂自然下垂"固化到顶点里。做法是按 `--pose` 给的欧拉角摆姿势，
+    再 `modifier_apply` 掉 Armature 修改器——apply 会把当前姿势的形变写进网格。
+    """
+    if not pose_json:
+        return {}
+    try:
+        rotations = json.loads(pose_json)
+    except json.loads as exc:  # pragma: no cover - only a bad CLI argument
+        raise SystemExit(f"--pose 不是合法 JSON: {exc}")
+    applied = {}
+    for arm in armatures:
+        for bone_name, euler in rotations.items():
+            bone = arm.pose.bones.get(bone_name)
+            if bone is None:
+                print(f"[pose] 缺骨骼 {bone_name}，跳过")
+                continue
+            bone.rotation_mode = "XYZ"
+            bone.rotation_euler = tuple(float(v) * 3.14159265 / 180.0 for v in euler)
+            applied[bone_name] = euler
+        bpy.context.view_layer.update()
+    for obj in meshes:
+        for mod in list(obj.modifiers):
+            if mod.type != "ARMATURE":
+                continue
+            with bpy.context.temp_override(object=obj, active_object=obj, selected_objects=[obj]):
+                try:
+                    bpy.ops.object.modifier_apply(modifier=mod.name)
+                except RuntimeError as exc:
+                    print(f"[pose] {obj.name} 的形变没烘上: {exc}")
+    print(f"[pose] applied {len(applied)} bones: {sorted(applied)}")
+    return applied
+
+
 def main():
     args = parse_args()
     usdz = os.path.abspath(args["usdz"])
@@ -140,6 +183,8 @@ def main():
     for obj in meshes:
         mesh = obj.data
         tri_before += sum(len(p.vertices) - 2 for p in mesh.polygons)
+
+    posed = bake_pose(meshes, armatures, args.get("pose"))
 
     # Skinning is useless without a rig, and an Armature modifier blocks nothing here
     # but keeps the dependency alive; drop the modifiers first, then the rigs.
@@ -197,6 +242,7 @@ def main():
         "triangles_after": tri_after,
         "triangles_removed_ratio": round(1 - tri_after / tri_before, 4) if tri_before else 0,
         "materials_baked_flat": baked,
+        "posed_bones": posed,
     }
     with open(report_path, "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=2)
