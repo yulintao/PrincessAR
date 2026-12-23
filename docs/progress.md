@@ -1822,3 +1822,27 @@ App 本体免费、四个内购/订阅商品（年度订阅中国大陆档位 ¥
 - 测试：`testPlaceholderPriceIsNeverShownAsAPriceBeforeTheStoreAnswers`、
   `testUnpricedRowsSayPricePendingNotPlaceholder`；UI 测试追加"45 s 内必须落到价格待确认"，
   并对四个占位价做零命中断言（占位价一旦漏到价格位，这条会红）。
+### 21. 配饰层：从"三件刷三种漆"到"三配色 × 四搭配"
+
+用户反馈"衣服服饰搭配太单调"。上一版只有三套配色，换的还是同一件衣服。这节把
+"穿什么颜色"和"穿不穿"拆成两个维度：
+
+- `Features/Preview/AccessoryStyle.swift`：`Accessory`（披风 / 毛领 / 冰冠 / 头饰）与
+  `AccessoryLayout` 四档——全开 → 无披风 → 无披风·无毛领 → 素装。`Part.accessory`
+  把部位映射到配饰；皮肤、裙、五官一律 `nil`，**永远不可能被藏**（藏错就成了"人没了"）。
+- 收起来的配饰不再换色，而是把该子集的材质换成 `SimpleMaterial(color: alpha 0)`。
+  为什么不用贴图 alpha：iOS 17 上 `UnlitMaterial` 的贴图 alpha 走不透明混合，
+  之前那块 1.25 m 的黑方块就是这么来的；半透明**颜色**才会真的混合。
+- HUD 把"配饰 · 全开"做成细胶囊，和"商店 · 4 个内购"并排——两者都是次级入口，
+  不跟"跳舞"抢主操作位。
+- 测试：`AccessoryStyleTests`（四档循环必须回到全开、隐藏集是累积的、非配饰部位永不隐藏、
+  部位映射正确、无模型时给出原因、配色与配饰互不复位）；UI 测试连点三次到"素装"并截
+  `ui-19-accessories-all` / `ui-20-accessories-bare`。
+
+三配色 × 四搭配 = 十二种造型，且全部是瞬时的（只换材质，不换网格）。
+
+### 21.1 马车入场第一次进入截图判据
+
+之前马车入场的证据只有"单测全绿"，屏幕上有没马车从来没被证明过。
+新增 `testCarriageEntranceIsActuallyVisible`：等她站好 → 点马车 → 在第 3/7/11 秒各拍一张，
+并断言入场过程不弹错误框。三张帧分别覆盖"还在远处 / 快停住 / 停车开门"。

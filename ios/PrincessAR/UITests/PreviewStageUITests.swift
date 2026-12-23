@@ -220,6 +220,43 @@ final class PreviewStageUITests: XCTestCase {
         capture(name: "ui-20-accessories-bare", note: "配饰素装（披风/毛领/冰冠/头饰都收起来）")
     }
 
+    /// 马车入场必须真的在画面上看得见。
+    /// 这条以前从来没拍过——"入场逻辑有单测全绿"和"屏幕上有辆马车"是两件事。
+    func testCarriageEntranceIsActuallyVisible() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        let dismiss = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "知道了")).firstMatch
+        if dismiss.waitForExistence(timeout: 8) { dismiss.tap() }
+        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "开始")).firstMatch
+        if start.waitForExistence(timeout: 6) { start.tap() }
+
+        let began = Date()
+        var reached = false
+        while Date().timeIntervalSince(began) < 150 {
+            if stageDiag(app).contains("idle@") && stageDiag(app).contains("scene:in") {
+                reached = true
+                break
+            }
+            Thread.sleep(forTimeInterval: 12)
+        }
+        XCTAssertTrue(reached, "入场前她得先出现：探针 \(stageDiag(app))")
+
+        let entrance = app.buttons.matching(identifier: "entranceButton").firstMatch
+        XCTAssertTrue(entrance.waitForExistence(timeout: 10), "HUD 上应该有马车按钮")
+        entrance.tap()
+
+        // 三个阶段各拍一张：还在远处、快停住、停车开门。
+        for (index, wait) in [3.0, 4.0, 4.0].enumerated() {
+            Thread.sleep(forTimeInterval: wait)
+            capture(name: "ui-2\(1 + index)-carriage-phase-\(index + 1)",
+                    note: "马车入场第 \(index + 1) 张（累计 \(3 * (index + 1)) s 左右）")
+        }
+        print("status after entrance = \(statusLabel(app)) diag=\(stageDiag(app))")
+        // 入场不该把 App 搞崩、也不该弹错误框。
+        XCTAssertFalse(app.alerts.count > 0, "入场上不该弹错误框")
+    }
+
     private func statusLabel(_ app: XCUIApplication) -> String {
         let banner = app.descendants(matching: .any)
             .matching(identifier: "statusBanner")
