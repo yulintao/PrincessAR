@@ -123,6 +123,12 @@ final class CarriageControllerTests: XCTestCase {
         let leg = try XCTUnwrap(root.findEntity(named: CarriageNode.horseLegFrontLeft.rawValue))
         // 资源根上带 Blender→RealityKit 的 −90° 旋转，所以一律看**世界坐标**：
         // 起伏必须真的是世界竖直方向，不能顺着本地轴把马"往前推"。
+        //
+        // 基准必须**在第一次 apply 之后**取：apply 会做两件装载时没做的事——
+        // 把 root 摆到 `origin + pose.offset`（装载位置不是原点）、
+        // 以及按 `facingYaw` 转 −90° 让车头朝 +X。先取基准再 apply，量到的
+        // 就是"整台车被搬走 + 转了个身"，不是马身自己在动（实测跑出 2.54 m 漂移）。
+        controller.apply(.rest)
         let baseWorld = body.position(relativeTo: nil)
         let legBaseWorld = leg.position(relativeTo: nil)
 
@@ -168,6 +174,8 @@ final class CarriageControllerTests: XCTestCase {
         let root = try XCTUnwrap(controller.root)
         let body = try XCTUnwrap(root.findEntity(named: CarriageNode.horseBody.rawValue))
         let leg = try XCTUnwrap(root.findEntity(named: CarriageNode.horseLegFrontLeft.rawValue))
+        // 同样：先 apply 一次把 root 摆到最终位置与朝向后，再取静止朝向基准。
+        controller.apply(.rest)
         let base = body.orientation(relativeTo: nil)
 
         func pose(_ pitch: Float) -> HorsePose {

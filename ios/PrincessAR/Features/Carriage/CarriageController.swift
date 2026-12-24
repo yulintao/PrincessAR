@@ -322,10 +322,12 @@ public final class CarriageController {
             // 资源里 Blender Z-up → RealityKit Y-up 的轴转换可能落在 root 的子层，
             // 手写"本地 +Y 就是向上"会让马沿水平方向漂（实测跑偏过）。
             body.position = base + horseBodyUpLocal * horse.bodyLift
-            // 俯仰：静止朝向 × 绕车身横轴（本地 X）的俯仰角。负角 = 前低后高。
-            // 先乘 base 再乘俯仰，所以反复应用也只会回到 base 再加同一个角。
-            body.orientation = horseBodyBaseOrientation
-                * simd_quatf(angle: horse.bodyPitch, axis: horseBodyPitchLocal)
+            // 俯仰：绕**车身横轴**（世界 X 换算到父系）转，再乘静止朝向。
+            // 顺序是 `pitch × base` 而不是 `base × pitch`：我们要的是"在世界横轴上
+            // 转这个角"，写成 base × pitch 会变成绕 base 自己转过的轴，马会侧翻。
+            // 负角 = 前低后高。
+            body.orientation = simd_quatf(angle: horse.bodyPitch, axis: horseBodyPitchLocal)
+                * horseBodyBaseOrientation
         }
         // 尾巴住在 Z 轴上：绕 Z 摆才能左右甩，而不是前后抬。
         if let tail = root.findEntity(named: CarriageNode.horseTail.rawValue) {
