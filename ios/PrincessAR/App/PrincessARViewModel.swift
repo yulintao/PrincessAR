@@ -12,6 +12,7 @@ import Combine
 import Foundation
 import RealityKit
 import SwiftUI
+import UIKit
 
 @MainActor
 public final class PrincessARViewModel: ObservableObject {
@@ -132,6 +133,10 @@ public final class PrincessARViewModel: ObservableObject {
     private var stageClockStart: Date?
     private var entranceTimer: Timer?
     private var toastTimer: Timer?
+    /// 当前的省电档位。热状态、前后台变化都会改它，所有定时器都读它取帧率。
+    @Published public private(set) var performance: ARPerformancePolicy = .nominal
+    /// 热状态 / 前后台通知的观察者（不持有 self，弱引用）。
+    private var performanceObservers: [NSObjectProtocol] = []
     /// 由 ARContainerView 在挂载 ARView 时注入；测试里可以塞一个假的返回图。
     var snapshotProvider: ((@escaping (UIImage?) -> Void) -> Void)?
     /// 写相册的真实实现在真机才可用，测试里换成假 writer。
@@ -245,6 +250,10 @@ public final class PrincessARViewModel: ObservableObject {
             arView.session = arSession
         }
         sceneManager.createScene(in: arView)
+        // 渲染侧的省电项：HDR / MSAA / 运动模糊这个场景里看不出差别，
+        // 但每一项都要额外的分辨率或带宽；关掉先把 GPU 预算降下来。
+        arView.renderOptions = [.disableHDR, .disableMSAA, .disableMotionBlur]
+        observePerformance(arView)
         // 合影用：把当前画面（含 AR 内容）拍成 UIImage。
         // iOS 17 的 ARView 只有异步快照 `snapshot(saveToHDR:completion:)`，
         // 没有同步版本，所以这里包一层改成回调形式。
@@ -255,6 +264,80 @@ public final class PrincessARViewModel: ObservableObject {
             }
             arView.snapshot(saveToHDR: false) { image in
                 completion(image)
+            }
+        }
+    }
+
+    // MARK: - 省电与降档
+
+    /// 订阅热状态和前后台：这两个信号决定了"继续跑 30 fps"还是"该停下来凉一凉"。
+    private func observePerformance(_ arView: ARView) {
+        performanceObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        performanceObservers.removeAll()
+
+        let thermal = NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.applyPerformance(.forThermalState(ProcessInfo.processInfo.thermalState))
+            }
+        }
+        let resign = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.applyPerformance(.paused) }
+        }
+        let active = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.applyPerformance(.forThermalState(ProcessInfo.processInfo.thermalState))
+            }
+        }
+        performanceObservers = [thermal, resign, active]
+    }
+
+    /// 把档位真正落地：改帧率要重启正在跑的定时器（否则它会一直按旧步长跑），
+    /// 停档要暂停相机流（后台继续跑 ARSession 就是纯烧电）。
+    public func applyPerformance(_ policy: ARPerformancePolicy) {
+        guard policy != performance else { return }
+        let wasPaused = performance.prefersPausedSession
+        performance = policy
+
+        if policy.prefersPausedSession {
+            if !wasPaused { sessionController.pauseSession() }
+        } else if wasPaused {
+            try? sessionController.resumeSession()
+        }
+        sessionController.setPlaneDetection(enabled: policy.allowsPlaneDetection)
+
+        // 正在跑的逐帧动效换成新步长；停档就直接收掉。
+        if improvTimer != nil {
+            let wasDancing = stateMachine.state == .dancing
+            stopImprovDance(restore: false)
+            if wasDancing, let step = policy.tickStep {
+                improvTimer = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { [weak self] _ in
+                    Task { @MainActor [weak self] in self?.tickImprovDance() }
+                }
+            }
+        }
+        if entranceTimer != nil {
+            if let step = policy.tickStep {
+                startEntranceTimer()
+            } else {
+                stopEntranceTimer()
+            }
+        }
+        if driveTimer != nil {
+            if let step = policy.tickStep {
+                startDriveTimer()
+            } else {
+                stopCarriageDrive()
             }
         }
     }
@@ -856,6 +939,9 @@ public final class PrincessARViewModel: ObservableObject {
         autoPlaceTask?.cancel() // 用户自己点了就不需要自动落位了
         entity.isEnabled = true
         try placementManager.placePrincess(entity, at: result, in: arView)
+        // 已经落地了，就不必再持续找平面：平面检测是 ARKit 里一直在烧 CPU 的一项，
+        // 落地之后再开着它，纯粹是给机身加温。
+        sessionController.stopPlaneDetection()
         stateMachine.transition(to: .placed, reason: "placed by tap")
         _ = try? princess.playIdle()
         stateMachine.transition(to: .idle, reason: "idle started")
@@ -934,7 +1020,10 @@ public final class PrincessARViewModel: ObservableObject {
         if isMusicEnabled {
             try? audioManager.playMusic(named: PrincessAssets.danceMusic, volume: musicVolume)
         }
-        improvTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+        // 帧率跟着档位走：机器一热就从 30 fps 掉到 24 / 15 / 12，
+        // 这段律动本来就慢，降帧肉眼看不出，但少了一大半逐帧写入。
+        let step = performance.tickStep ?? (1.0 / 30)
+        improvTimer = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tickImprovDance() }
         }
     }
@@ -1087,7 +1176,8 @@ public final class PrincessARViewModel: ObservableObject {
 
     private func startDriveTimer() {
         stopDriveTimer()
-        let fps: Double = 30
+        // 驱车是缓入缓出，15 fps 也够平滑；按当前档位取步长。
+        let fps = performance.frameRate > 0 ? performance.frameRate : 30
         let step = 1.0 / fps
         let timer = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
@@ -1125,7 +1215,10 @@ public final class PrincessARViewModel: ObservableObject {
                                                    geometry: carriage.geometry)
         pose.bodyLift = suspension.lift
         pose.bodyRoll = suspension.roll
-        let glow = CarriageMotion.lanternGlow(time: driveElapsed, geometry: carriage.geometry)
+        // 灯笼呼吸是纯装饰：降档时先牺牲它，直接给 0（灯常亮，但不再逐帧改自发光）。
+        let glow = performance.allowsEmissiveAnimation
+            ? CarriageMotion.lanternGlow(time: driveElapsed, geometry: carriage.geometry)
+            : (left: Float(0.5), right: Float(0.5))
         pose.lanternLeft = glow.left
         pose.lanternRight = glow.right
         let horse = HorseGait.pose(distance: metres, speed: smoothed,
@@ -1142,7 +1235,7 @@ public final class PrincessARViewModel: ObservableObject {
 
     private func startEntranceTimer() {
         stopEntranceTimer()
-        let fps: Double = 30
+        let fps = performance.frameRate > 0 ? performance.frameRate : 30
         let step = 1.0 / fps
         let timer = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
@@ -1187,8 +1280,11 @@ public final class PrincessARViewModel: ObservableObject {
         pose.bodyLift = suspension.lift
         pose.bodyRoll = suspension.roll
         // 灯笼呼吸跟时间走（不是跟距离）：车停住以后灯还在亮、还在喘。
-        let glow = CarriageMotion.lanternGlow(time: Float(entranceMachine.timeInEntrance),
-                                              geometry: carriage.geometry)
+        // 但降档时它是第一个被砍的——自发光每帧重写材质，最费的是它的 shader 重编译路径。
+        let glow = performance.allowsEmissiveAnimation
+            ? CarriageMotion.lanternGlow(time: Float(entranceMachine.timeInEntrance),
+                                         geometry: carriage.geometry)
+            : (left: Float(0.5), right: Float(0.5))
         pose.lanternLeft = glow.left
         pose.lanternRight = glow.right
         let horse = HorseGait.pose(distance: pose.distance, speed: speed,

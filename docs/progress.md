@@ -2169,3 +2169,31 @@ run `51481970287` 的单测一次报了四条——四个蹄子 `Horse_Leg_*_Hoo
 并且**修了真正的代码 bug**——`Horse_Body` 本地 X 不是车身横轴，直接绕本地 X
 转俯仰会让整匹马侧倒（单测实测复合角 4.71 rad、轴落在 Y）。现在装载时用
 `convert(direction:(1,0,0), from: nil)` 把世界横轴换算进父系，俯仰绕它转。
+## §32 AR 省电与降档：电、烫、灵敏度
+
+真机反馈"开 AR 之后手机发烫、掉电快、操作发飘"。这不是玄学，AR 里同时跑着
+相机流、VIO 世界跟踪和实时渲染，任何一项拉满都会把机器烧起来。这一轮只做
+"该省的省、该降的降"，不动画面表现。
+
+**会话配置（`ARSessionController.makeConfiguration`）**
+- `environmentTexturing = .automatic` → `.none`：实时环境贴图要持续拍全景并重建
+  光照探针，是最贵的一项；我们的角色全是烘焙材质，固定环境光够用。
+- 相机格式挑"30 fps 且分辨率最低"的那一档（`preferredVideoFormat`）：60 fps 对
+  "把模型贴在地上"没有任何收益，却让 ISP、VIO、渲染都翻倍。
+- `frameSemantics = []`：只要 6DoF 位姿，不要深度图 / 人像分割 / 场景几何。
+- 落地成功后 `stopPlaneDetection()`（用 `options: []` 更新配置，锚点与位姿不丢），
+  平面检测是"落地之后纯加温"的那一项。
+
+**渲染侧**：`renderOptions = [.disableHDR, .disableMSAA, .disableMotionBlur]`。
+这三项在这个场景里看不出差别，但每一项都要额外分辨率或带宽。
+
+**热感知降档（`ARPerformancePolicy`）**：`ProcessInfo.thermalState`
+- nominal 30 fps / fair 24 / serious 15 / critical 12
+- `serious` 起关灯笼自发光呼吸、关平面检测；`critical` 直接暂停 ARSession
+- 进后台（`willResignActive`）一律 `paused`：帧率 0、会话停、不再起定时器；
+  回前台按当时热状态恢复，而不是无脑回满帧
+- 降档要**重启正在跑的定时器**（否则它仍按旧步长跑），代码在
+  `PrincessARViewModel.applyPerformance(_:)`
+
+**灵敏度**：入场 / 驱车 / 即兴舞蹈三处逐帧定时器的步长改为读档位；手势不依赖
+这些定时器，所以降帧不会让点按变迟钝，只是动效帧数少了。
