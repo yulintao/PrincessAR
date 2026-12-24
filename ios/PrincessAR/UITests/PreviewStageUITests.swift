@@ -318,6 +318,59 @@ final class PreviewStageUITests: XCTestCase {
                         .firstMatch.waitForExistence(timeout: 8), "应该能切回全身机位")
     }
 
+    /// 到站之后马车必须还能操作：按钮要变成「驱车」，点下去车马真的往前走。
+    /// 用户第 4 条"马车不能操作"当初就是这么个现象——入场演完按钮一灰，再点没反应。
+    func testCarriageCanBeDrivenAfterParking() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        let dismiss = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "知道了")).firstMatch
+        if dismiss.waitForExistence(timeout: 8) { dismiss.tap() }
+        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "开始")).firstMatch
+        if start.waitForExistence(timeout: 6) { start.tap() }
+
+        let began = Date()
+        while Date().timeIntervalSince(began) < 150 {
+            if stageDiag(app).contains("idle@idle") && stageDiag(app).contains("scene:in") { break }
+            Thread.sleep(forTimeInterval: 12)
+        }
+
+        let carriageButton = app.buttons.matching(identifier: "entranceButton").firstMatch
+        XCTAssertTrue(carriageButton.waitForExistence(timeout: 10), "HUD 上应该有马车按钮")
+        carriageButton.tap()
+
+        // 等入场演完：按钮标题会从「马车」变成「驱车」。
+        var parked = false
+        let parkedDeadline = Date().addingTimeInterval(40)
+        while Date() < parkedDeadline {
+            if carriageButton.label.contains("驱车") { parked = true; break }
+            Thread.sleep(forTimeInterval: 2)
+        }
+        XCTAssertTrue(parked, "入场演完按钮还是「\(carriageButton.label)」，驱车根本叫不出来")
+
+        func carriageX() -> Double? {
+            let tokens = stageDiag(app).components(separatedBy: " → ")
+            guard let token = tokens.last(where: { $0.hasPrefix("carriage@") }) else { return nil }
+            let numbers = token.dropFirst("carriage@".count).split(separator: ",")
+            guard numbers.count == 2 else { return nil }
+            return Double(numbers[0])
+        }
+
+        let before = carriageX()
+        carriageButton.tap()
+        Thread.sleep(forTimeInterval: 2.5)
+        capture(name: "ui-25-carriage-drove", note: "点过「驱车」之后")
+        let after = carriageX()
+        XCTAssertFalse(app.alerts.count > 0, "驱车不该弹错误框")
+        if let before, let after {
+            XCTAssertGreaterThan(after, before + 0.01,
+                                 "驱车后车没动：before=\(before) after=\(after) diag=\(stageDiag(app))")
+        }
+        // 再点一次是「停车」，不该崩。
+        carriageButton.tap()
+        XCTAssertFalse(app.alerts.count > 0, "停车不该弹错误框")
+    }
+
     private func statusLabel(_ app: XCUIApplication) -> String {
         let banner = app.descendants(matching: .any)
             .matching(identifier: "statusBanner")
