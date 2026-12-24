@@ -120,7 +120,10 @@ final class ARSessionControllerTests: XCTestCase {
     func testDefaultConfigurationDetectsHorizontalPlanes() {
         let configuration = ARSessionController.makeConfiguration()
         XCTAssertTrue(configuration.planeDetection.contains(.horizontal))
-        XCTAssertEqual(configuration.environmentTexturing, .automatic)
+        // 现在故意关掉实时环境贴图：它是 AR 里最费电的一项，
+        // 而我们的角色材质是烘焙好的，固定环境光就够（见 §32 省电）。
+        XCTAssertEqual(configuration.environmentTexturing, .none)
+        XCTAssertTrue(configuration.frameSemantics.isEmpty, "只要位姿，不要语义帧")
     }
 }
 
