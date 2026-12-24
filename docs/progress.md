@@ -2109,3 +2109,37 @@ USDZ `9,623,240 B`（原 `10,755,612 B`）。
 
 单测 `CarriageDriveTests` 5 条（方向、任意 yaw 归一、位移只沿车头、轮子转角、
 缓动单调且末帧正好走完）。真机效果仍待 `.ipa` 验收。
+## §30 入场全灭的真凶：马车丢 pivot；预览资产的冠与眼
+
+**① 马车"缺节点"（CI 第一次把 UI 测试跑红的原因）**
+UI 截图 ui-21 里弹的是「AR 暂时不可用 — 马车装载失败：马车资源缺少节点：
+Roof, Lantern_L, Lantern_R」。上一版 `decorate_carriage.py` 把两盏灯和车顶徽记
+挂到了 `Body` 下，这三个 EMPTY 变成了"没有孩子的空节点"，**USD 往返直接把它们
+优化掉了**；而 `CarriageController.load()` 拿 `CarriageNode.allCases` 逐个查节点，
+少一个就抛错 → 入场、跳舞一起灰。
+
+- 资产侧：`decorate_carriage.py` 新增 `make_pivot()`，显式建 `Lantern_L/R`、`Roof`
+  三个 EMPTY，灯球/灯箍/车顶徽记都挂在它们下面（有孩子才不会被优化）。
+  重建后 `Carriage.usdz` 208,018 B / 132 网格 / 8,172 三角，probe 校验
+  `Roof=True Lantern_L=True Lantern_R=True`。
+- 代码侧：`CarriageNode.isRequired` 把 `Roof`、两盏灯列为装饰件，缺失只降级
+  （灯不呼吸），结构性节点（车身/车门/四轮/马身/脖子/头/四腿/四膝）依旧必须齐。
+
+**② 预览资产里的冰冠和空洞眼睛**
+模拟器/真机上"头饰没去掉、眼睛是空的"其实发生在**预览 LOD**这条链路：它一直
+是旧流程生成的 33 子集资产，头顶的冰晶簇（`冰冠`/`头饰`/`裙饰1`/`裙饰3`）还在，
+眼睛的 `目光` 子集被刷成纯白 → 两个白球。
+
+- 用**已清理过的** `PrincessAnastasia.usdz` 重新跑 `make_preview_lod.py`
+  （ratio 0.14、texture 512、无骨架、11,101 三角）→ `PrincessAnastasiaPreview.usdz`
+  从 4.37 MB 降到 1.56 MB，34 个材质烘焙成 33 个子集，`冰冠/头饰/裙饰1/裙饰3`
+   一个都不剩（离线渲帧 `shots/preview_new.png` 已确认头顶干净）。
+- `make_preview_palette.py` 改眼部配方：`白目` 干净白、`目` 深蓝虹膜
+  (0.10,0.26,0.68)、`目光` 从纯白改成浅蓝虹膜釉 (0.42,0.60,0.95)、`星目` 高光，
+  并补 `roughness`。重新生成 `PreviewPalette.swift`（仍 33 槽，与资产一一对应）。
+
+新增测试：`CarriageNodeContractTests`（4 条：装饰件非必需、结构件必需、可选只有 3 个、
+轮子/关节映射）、`PreviewAssetCleanTests`（3 条：无冰冠/头饰/裙饰1/3、目光不再纯白且偏蓝、
+虹膜比高光暗）。
+
+真机效果仍待 `.ipa`：本轮拿到的是 `5edc3e7` 之后的包，资产修正要下一轮 CI 才有。

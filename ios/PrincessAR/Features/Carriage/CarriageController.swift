@@ -81,6 +81,18 @@ public enum CarriageNode: String, CaseIterable {
     }
 
     public var isHorseJoint: Bool { leg != nil || knee != nil }
+
+    /// 结构性节点：缺一个车就走不动、马也站不起来，装载必须报错。
+    /// `Roof` 与两盏灯笼是装饰件——缺失只降级（灯不呼吸），不能让整台车报废：
+    /// 资产重建时这几个 EMPTY 被 USD 优化掉过一次，直接把入场打成"AR 暂时不可用"。
+    public var isRequired: Bool {
+        switch self {
+        case .roof, .lanternLeft, .lanternRight:
+            return false
+        default:
+            return true
+        }
+    }
 }
 
 /// 四条腿的枚举顺序，方便测试与驱动代码共用同一份"哪条腿"的映射。
@@ -128,11 +140,17 @@ public final class CarriageController {
         } catch {
             throw CarriageError.modelMissing(name: name, underlying: "\(error)")
         }
-        let missing = CarriageNode.allCases.filter {
-            entity.findEntity(named: $0.rawValue) == nil
+        // 只有"没它车就动不了"的节点才算结构性缺失。`Roof`、`Lantern_L/R`
+        // 是装饰件：上一版资产重建时它们被 USD 优化掉了，结果整台车判"缺节点"，
+        // 入场直接弹"AR 暂时不可用"。装饰件缺失时降级（灯不呼吸），但车照样能走。
+        var missing: [String] = []
+        for node in CarriageNode.allCases where node.isRequired {
+            if entity.findEntity(named: node.rawValue) == nil {
+                missing.append(node.rawValue)
+            }
         }
         if !missing.isEmpty {
-            throw CarriageError.nodesMissing(names: missing.map(\.rawValue))
+            throw CarriageError.nodesMissing(names: missing)
         }
         root = entity
         let body = entity.findEntity(named: CarriageNode.horseBody.rawValue)

@@ -224,6 +224,25 @@ def local_of(parent, world_point):
     return parent.matrix_world.inverted() @ Vector(world_point)
 
 
+def make_pivot(name, location, parent=None):
+    """建一个纯 EMPTY pivot。
+
+    USD 往返会**丢掉没有任何孩子的空节点**——上一版重建时 `Roof`、`Lantern_L`、
+    `Lantern_R` 就是这么消失的，iOS 侧 `CarriageNode.allCases` 校验直接抛
+    "马车资源缺少节点"，入场和跳舞一起变灰。所以这里建的每个 pivot 都必须
+    真的挂上孩子（灯球、灯箍、车顶徽记）。
+    """
+    obj = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.empty_display_type = "PLAIN_AXES"
+    obj.empty_display_size = 0.05
+    if parent is not None:
+        obj.parent = parent
+        obj.matrix_parent_inverse = Matrix.Identity(4)
+    obj.location = location
+    return obj
+
+
 def decorate(nodes):
     """补上缺的装饰件。全部挂在已有 pivot 下，保证"动起来还连着"。
 
@@ -271,16 +290,21 @@ def decorate(nodes):
             add_tube(f"Rein_{side}", [tuple(v) for v in points], 0.012, "wood",
                      parent=body)
         # 灯：车头两侧各挂一盏，灯芯自发光，夜里能亮。
+        # 每盏灯自带一个 `Lantern_L/R` pivot（iOS 侧按这个名字做呼吸缩放），
+        # 灯球和灯箍都挂在 pivot 下，灯才会一起亮、一起鼓。
         for side, sign in (("L", 1), ("R", -1)):
             anchor = (sign * 0.60, 1.28, 1.14)
-            added.append(add_uv_sphere(f"Lantern_{side}_Glow", local_of(body, anchor),
-                                       0.072, "lantern", parent=body).name)
-            added.append(add_torus(f"Lantern_{side}_Hoop",
-                                   local_of(body, (anchor[0], anchor[1], anchor[2] + 0.09)),
-                                   0.082, 0.010, "brass", parent=body).name)
-        # 车顶前檐一枚冰晶徽记，和公主的冰原主题呼应。
-        added.append(add_box("Coach_Crest", local_of(body, (0.0, 1.30, 1.92)),
-                             (0.10, 0.04, 0.13), "crystal", parent=body,
+            pivot = make_pivot(f"Lantern_{side}", local_of(body, anchor), parent=body)
+            added.append(pivot.name)
+            added.append(add_uv_sphere(f"Lantern_{side}_Glow", Vector((0, 0, 0)),
+                                       0.072, "lantern", parent=pivot).name)
+            added.append(add_torus(f"Lantern_{side}_Hoop", Vector((0, 0, 0.09)),
+                                   0.082, 0.010, "brass", parent=pivot).name)
+        # 车顶：`Roof` pivot 挂在车身上，徽记挂在它下面，屋顶就永远"在"。
+        roof = make_pivot("Roof", local_of(body, (0.0, 1.30, 1.92)), parent=body)
+        added.append(roof.name)
+        added.append(add_box("Coach_Crest", Vector((0, 0, 0)),
+                             (0.10, 0.04, 0.13), "crystal", parent=roof,
                              rotation=(0, 0, math.pi / 8)).name)
     return added
 
