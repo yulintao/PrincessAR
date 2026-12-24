@@ -197,8 +197,11 @@ final class CarriageControllerTests: XCTestCase {
         for _ in 0..<3 {
             controller.apply(.rest, horse: pose(-0.06))
         }
+        // `simd_quatf.angle` 落在 0…2π：负俯仰（前低后高）会读成 2π−0.06。
+        // 这里要的是"角度大小"，先把四元数角折到 ±π 再取绝对值。
         let rel = body.orientation(relativeTo: nil) * base.inverse
-        XCTAssertEqual(abs(rel.angle), 0.06, accuracy: 1e-4, "俯仰角不能被反复应用叠成 3 倍")
+        let relAngle = rel.angle > .pi ? rel.angle - 2 * .pi : rel.angle
+        XCTAssertEqual(abs(relAngle), 0.06, accuracy: 1e-4, "俯仰角不能被反复应用叠成 3 倍")
         XCTAssertEqual(abs(rel.axis.y), 0, accuracy: 1e-3, "俯仰轴必须是水平的（车身横轴）")
         XCTAssertEqual(abs((leg.orientation(relativeTo: nil) * legBase.inverse).angle), 0,
                        accuracy: 1e-4, "腿不能跟着马身转")
