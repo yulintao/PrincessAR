@@ -250,9 +250,10 @@ public final class PrincessARViewModel: ObservableObject {
             arView.session = arSession
         }
         sceneManager.createScene(in: arView)
-        // 渲染侧的省电项：HDR / MSAA / 运动模糊这个场景里看不出差别，
-        // 但每一项都要额外的分辨率或带宽；关掉先把 GPU 预算降下来。
-        arView.renderOptions = [.disableHDR, .disableMSAA, .disableMotionBlur]
+        // 渲染侧的省电项：HDR 与运动模糊在这个场景里看不出差别，但 HDR 要额外
+        // 一遍色调映射、运动模糊要多一次全屏采样；关掉先把 GPU 预算降下来。
+        // （MSAA 不在 `ARView.RenderOptions` 里，RealityKit 自己按设备能力选。）
+        arView.renderOptions = [.disableHDR, .disableMotionBlur]
         observePerformance(arView)
         // 合影用：把当前画面（含 AR 内容）拍成 UIImage。
         // iOS 17 的 ARView 只有异步快照 `snapshot(saveToHDR:completion:)`，
