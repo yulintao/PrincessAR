@@ -110,6 +110,8 @@ public final class CarriageController {
     private var horseBodyUpLocal = SIMD3<Float>(0, 1, 0)
     /// `Horse_Body` 的静止朝向。俯仰是"静止朝向 × 俯仰角"，不能逐帧相乘。
     private var horseBodyBaseOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+    /// 车身横轴落在 `Horse_Body` 父节点本地空间后的方向：俯仰必须绕它转。
+    private var horseBodyPitchLocal = SIMD3<Float>(1, 0, 0)
     /// `Body`（整节车厢）的静止本地位置与朝向：悬挂起伏同样是"静止 + 位移"。
     private var carriageBodyBase: SIMD3<Float>?
     private var carriageBodyUpLocal = SIMD3<Float>(0, 1, 0)
@@ -162,6 +164,11 @@ public final class CarriageController {
         horseBodyUpLocal = body?.parent?.convert(direction: SIMD3<Float>(0, 1, 0), from: nil)
             ?? SIMD3<Float>(0, 1, 0)
         horseBodyBaseOrientation = body?.orientation ?? simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+        // 俯仰轴也要换算：资产经过 Blender→RealityKit 轴转换后，`Horse_Body` 的
+        // 本地 X 并不是"车身横轴"。直接在本地 X 上转会变成"整匹马侧倒"（单测实测
+        // 复合角 4.71 rad、轴落在 Y 上）。世界 X 才是横轴，装一次换算到父系。
+        horseBodyPitchLocal = body?.parent?.convert(direction: SIMD3<Float>(1, 0, 0), from: nil)
+            ?? SIMD3<Float>(1, 0, 0)
         // 车厢壳体挂在 `Body` 下，悬挂起伏要写同一个 pivot：同样是"世界向上 →
         // 父节点本地"，避免根节点那层轴转换把车厢推动成水平漂移。
         let cabin = entity.findEntity(named: CarriageNode.body.rawValue)
@@ -318,7 +325,7 @@ public final class CarriageController {
             // 俯仰：静止朝向 × 绕车身横轴（本地 X）的俯仰角。负角 = 前低后高。
             // 先乘 base 再乘俯仰，所以反复应用也只会回到 base 再加同一个角。
             body.orientation = horseBodyBaseOrientation
-                * simd_quatf(angle: horse.bodyPitch, axis: SIMD3<Float>(1, 0, 0))
+                * simd_quatf(angle: horse.bodyPitch, axis: horseBodyPitchLocal)
         }
         // 尾巴住在 Z 轴上：绕 Z 摆才能左右甩，而不是前后抬。
         if let tail = root.findEntity(named: CarriageNode.horseTail.rawValue) {
