@@ -2143,3 +2143,22 @@ Roof, Lantern_L, Lantern_R」。上一版 `decorate_carriage.py` 把两盏灯和
 虹膜比高光暗）。
 
 真机效果仍待 `.ipa`：本轮拿到的是 `5edc3e7` 之后的包，资产修正要下一轮 CI 才有。
+## §31 回退重建版马车，改成"原地改材质"
+
+§30 的重建版（208 KB）把入场修好了节点，但**结构被 Blender 往返改坏了**：
+run `51481970287` 的单测一次报了四条——四个蹄子 `Horse_Leg_*_Hoof` 找不到、
+`Horse_Body` 静帧朝向被转成 90°（俯仰/起伏的断言全崩）。也就是说"能装载"
+但"马蹄不会平贴、马身上下起伏会横着漂"。
+
+- 回退 `Carriage.usdz` 到重建前的 92,631 B 版本（prim 层级完整：`Roof`、
+  `Lantern_L/R`、四只蹄 `Horse_Leg_*_Hoof`、`Horse_Body` 静帧为单位朝向，
+  dump 出来 260 行 prim，与原始逐行一致）。
+- 新增 `tools/usd_export/paint_carriage_materials.py`：**只用 pxr 改材质**，
+  不碰几何、不碰层级。流程是"打开 usdz → Flatten 到临时 .usd → 改 7 个
+  UsdPreviewSurface 的 diffuseColor/metallic/roughness → `CreateNewUsdzPackage`
+  重新打包"，所以路径名、pivot、蹄子一个都不会丢。
+- 配色：车身午夜蓝漆 (0.055,0.085,0.20)、金饰铜 (0.78,0.62,0.26) metallic 0.9、
+  车窗冷青蓝、马身珠白、马蹄深角、鬃尾银白、马眼深蓝。产物 94,860 B。
+
+结论：马车"灰积木"靠**改材质**解决，不再用重建几何的路子；`decorate_carriage.py`
+留在仓库里但标注为"会破坏结构，仅供离线渲帧参考"。
