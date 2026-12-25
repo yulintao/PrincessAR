@@ -2243,3 +2243,6 @@ run `51481970287` 的单测一次报了四条——四个蹄子 `Horse_Leg_*_Hoo
 3. `CarriageScaleTests` 自己的下限写错了：`wheelRadius 0.34 × 2 × 0.30 = 0.204 m`，
    比原来写的 0.25 m 小，于是"车轮太小"反而报警。区间放宽到 0.16…0.75 m，
    仍然是"不能比公主还高"那条线。
+> 备注（§35 追加）：`CarriageTrim.swift` 是"运行时换材质做马车装饰"的草稿，`b25f129..adef6eb` 里被误提交，
+> CI 在 `PhysicallyBasedMaterial.Metallic` 的 API 上编译失败（`has no member 'float'`）。
+> 这一版直接删掉，等有空用**已验证**的材质 API 重写并配截图再进主分支。
