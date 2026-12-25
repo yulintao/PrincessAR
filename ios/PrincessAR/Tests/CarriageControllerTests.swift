@@ -131,6 +131,9 @@ final class CarriageControllerTests: XCTestCase {
         controller.apply(.rest)
         let baseWorld = body.position(relativeTo: nil)
         let legBaseWorld = leg.position(relativeTo: nil)
+        // root 上挂着整车缩放（carriageScale），世界里的位移会被一起缩掉，
+        // 所以"下沉 2 cm"在世界上是 0.02 × scale。基准仍取第一次 apply 之后。
+        let worldScale = root.scale.x
 
         controller.apply(.rest, horse: HorsePose(legFrontLeft: 0, legFrontRight: 0,
                                                 legRearLeft: 0, legRearRight: 0,
@@ -140,7 +143,7 @@ final class CarriageControllerTests: XCTestCase {
                                                 hoofFrontLeft: 0, hoofFrontRight: 0,
                                                 hoofRearLeft: 0, hoofRearRight: 0,
                                                 tail: 0, bodyLift: -0.02))
-        XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y - 0.02, accuracy: 1e-4,
+        XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y - 0.02 * worldScale, accuracy: 1e-4,
                        "马身必须在世界里竖直下沉 bodyLift")
         let drift = body.position(relativeTo: nil) - baseWorld
         XCTAssertEqual(hypot(drift.x, drift.z), 0, accuracy: 1e-4,
@@ -159,7 +162,7 @@ final class CarriageControllerTests: XCTestCase {
                                                     hoofRearLeft: 0, hoofRearRight: 0,
                                                     tail: 0, bodyLift: -0.02))
         }
-        XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y - 0.02, accuracy: 1e-4,
+        XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y - 0.02 * worldScale, accuracy: 1e-4,
                        "同一帧重复应用不能累加")
 
         controller.apply(.rest)
@@ -273,6 +276,10 @@ final class CarriageControllerTests: XCTestCase {
         let root = try XCTUnwrap(controller.root)
         let body = try XCTUnwrap(root.findEntity(named: CarriageNode.body.rawValue))
         let wheel = try XCTUnwrap(root.findEntity(named: CarriageNode.wheelFrontLeft.rawValue))
+        // 先跑一次 apply(.rest)：它会写 root.scale 与 root 位置，
+        // 基准必须在"车已经摆好"之后取，否则量到的是整车缩放/搬家。
+        controller.apply(.rest)
+        let worldScale = root.scale.x
         let baseWorld = body.position(relativeTo: nil)
         let wheelBaseWorld = wheel.position(relativeTo: nil)
         let baseOrientation = body.orientation
@@ -288,7 +295,7 @@ final class CarriageControllerTests: XCTestCase {
         var pose = CarriagePose.rest
         pose.bodyLift = -0.012
         controller.apply(pose)
-        XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y - 0.012, accuracy: 1e-4,
+        XCTAssertEqual(body.position(relativeTo: nil).y, baseWorld.y - 0.012 * worldScale, accuracy: 1e-4,
                        "车厢必须在世界里竖直下沉 bodyLift")
         let drift = body.position(relativeTo: nil) - baseWorld
         XCTAssertEqual(hypot(drift.x, drift.z), 0, accuracy: 1e-4,

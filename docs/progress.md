@@ -2230,3 +2230,16 @@ run `51481970287` 的单测一次报了四条——四个蹄子 `Horse_Leg_*_Hoo
 重新导出子集顺序 → `make_preview_palette.py` 重生成 `PreviewPalette.swift`。
 
 新增 `PrincessEyeGeometryTests`（3 条）：槽数还是 33、四个眼睛子集一个不少、顺序没被排序过。
+## §35 缩放接上之后的测试基准（CI 单测红）
+
+`b25f129` 的 run `51791417743` 单测红了 5 条，全是缩放引起的，不是功能坏：
+
+1. `CarriageControllerTests` 里"世界里下沉 2 cm / 1.2 cm"的断言被 `root.scale=0.30`
+   一起缩掉了（实测 0.006、0.0036）。修法：基准仍取**第一次 `apply(.rest)` 之后**，
+   期望值改成 `bodyLift × root.scale.x`——世界上确实只下沉 6 mm，这是缩放的物理后果，
+   不是 bug。
+2. `testCabinSuspensionMovesOnlyTheShell` 的基准取得比第一次 `apply` 还早，量到的是整车
+   未缩放高度（1.24 m vs 0.372 m）。补一句 `controller.apply(.rest)` 再取基准。
+3. `CarriageScaleTests` 自己的下限写错了：`wheelRadius 0.34 × 2 × 0.30 = 0.204 m`，
+   比原来写的 0.25 m 小，于是"车轮太小"反而报警。区间放宽到 0.16…0.75 m，
+   仍然是"不能比公主还高"那条线。
