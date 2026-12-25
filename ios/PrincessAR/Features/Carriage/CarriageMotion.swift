@@ -79,10 +79,13 @@ public struct CarriageGeometry: Equatable, Sendable {
     /// −90° 正好把车头掰到 +X，车轮、缰绳、马头才朝着前进方向。
     public var facingYaw: Float
 
-    public init(travelStartX: Float = -4.60,
-                travelStartZ: Float = -2.90,
-                parkOffsetX: Float = 1.15,
-                parkOffsetZ: Float = -0.55,
+    // 停车点原来在 +1.15 m，实际投到屏幕上 x≈2.08——整台车停在画面右侧外面，
+    // UI 测试量不到它，用户也看不到"车停在公主旁边"。现在收到 +0.55 m、
+    // 更靠里一点，让整车落在公主左后方、镜头里完整可见。
+    public init(travelStartX: Float = -3.40,
+                travelStartZ: Float = -2.20,
+                parkOffsetX: Float = 0.55,
+                parkOffsetZ: Float = -1.05,
                 parkOffsetY: Float = 0.15,
                 wheelRadius: Float = 0.34,
                 doorOpenAngle: Float = 110 * .pi / 180,
