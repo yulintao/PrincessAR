@@ -365,6 +365,9 @@ final class PreviewStageUITests: XCTestCase {
         if let before, let after {
             XCTAssertGreaterThan(after, before + 0.01,
                                  "驱车后车没动：before=\(before) after=\(after) diag=\(stageDiag(app))")
+            // 驱动的那一段必须仍在画幅里：上一版一次走 1.2 m，车直接开到屏幕外（x=1.53），
+            // 截图里只剩公主站在空地上，用户看到的就是"车没了"。
+            XCTAssertLessThanOrEqual(after, 0.97, "驱车后车跑出画幅：after=\(after)")
         }
         // 再点一次是「停车」，不该崩。
         carriageButton.tap()

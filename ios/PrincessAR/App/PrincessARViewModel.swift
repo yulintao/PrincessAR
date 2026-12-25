@@ -1153,7 +1153,7 @@ public final class PrincessARViewModel: ObservableObject {
         isCarriageLoaded && entrancePhase == .princessArrived && driveTimer == nil
     }
 
-    public func driveCarriageForward(metres: Float = 1.20) {
+    public func driveCarriageForward(metres: Float = 0.45) {
         guard canDriveCarriage else { return }
         let parked = CarriageMotion.pose(phase: .princessArrived, progress: 1,
                                          geometry: carriage.geometry)

@@ -88,7 +88,7 @@ public struct CarriageGeometry: Equatable, Sendable {
     // 更靠里一点，让整车落在公主左后方、镜头里完整可见。
     public init(travelStartX: Float = -3.40,
                 travelStartZ: Float = -2.20,
-                parkOffsetX: Float = 0.55,
+                parkOffsetX: Float = 0.45,
                 parkOffsetZ: Float = -1.05,
                 parkOffsetY: Float = 0.15,
                 wheelRadius: Float = 0.34,
