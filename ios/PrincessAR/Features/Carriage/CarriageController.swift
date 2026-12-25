@@ -220,6 +220,9 @@ public final class CarriageController {
         guard let root else { return }
         applyFacing()
         root.position = origin + pose.offset
+        // 资源是 1 米 = 1 单位导出的，但车厢/车轮实测比公主大一倍多。
+        // 每帧都写同一个缩放值（不是连乘），所以不会被累加成"越走越小"。
+        root.scale = SIMD3<Float>(repeating: geometry.carriageScale)
 
         for node in CarriageNode.allCases where node.spins {
             if let wheel = root.findEntity(named: node.rawValue) {

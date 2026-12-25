@@ -78,6 +78,10 @@ public struct CarriageGeometry: Equatable, Sendable {
     /// 车头指向 **−Z**；而进场是沿 **+X** 走，不转就是"横着挪进来"。
     /// −90° 正好把车头掰到 +X，车轮、缰绳、马头才朝着前进方向。
     public var facingYaw: Float
+    /// 整车缩放。资源是按 1 米 = 1 单位导出的，但车厢实测直径 2.6 m、
+    /// 车轮 2.4 m——停在公主旁边像一栋房子（截图 `ui-23` 里车轮比她还高）。
+    /// 0.30 之后车轮 ≈0.34 m、车厢 ≈0.8 m，跟 1.7 m 的公主才是同一张照片。
+    public var carriageScale: Float
 
     // 停车点原来在 +1.15 m，实际投到屏幕上 x≈2.08——整台车停在画面右侧外面，
     // UI 测试量不到它，用户也看不到"车停在公主旁边"。现在收到 +0.55 m、
@@ -97,7 +101,8 @@ public struct CarriageGeometry: Equatable, Sendable {
                 lanternPulsePeriod: Float = 3.2,
                 lanternPhaseOffset: Float = 0.9,
                 lanternScaleDepth: Float = 0.05,
-                facingYaw: Float = -Float.pi / 2) {
+                facingYaw: Float = -Float.pi / 2,
+                carriageScale: Float = 0.30) {
         self.travelStartX = travelStartX
         self.travelStartZ = travelStartZ
         self.parkOffsetX = parkOffsetX
@@ -114,6 +119,7 @@ public struct CarriageGeometry: Equatable, Sendable {
         self.lanternPhaseOffset = lanternPhaseOffset
         self.lanternScaleDepth = lanternScaleDepth
         self.facingYaw = facingYaw
+        self.carriageScale = carriageScale
     }
 
     /// 弧形车道的实际长度（起终点直线距离，够用于轮转角和步态）。
