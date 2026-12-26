@@ -29,7 +29,8 @@ public enum HorseTrim {
     public static let nodePrefix = "HorseTrim_"
 
     /// 深栗毛色（鬃毛/尾梢）
-    static let coatColor = UIColor(red: 0.42, green: 0.24, blue: 0.14, alpha: 1)`n    static let maneColor = UIColor(red: 0.16, green: 0.10, blue: 0.07, alpha: 1)
+    static let coatColor = UIColor(red: 0.42, green: 0.24, blue: 0.14, alpha: 1)
+    static let maneColor = UIColor(red: 0.16, green: 0.10, blue: 0.07, alpha: 1)
     /// 蹄铁黑
     static let hoofColor = UIColor(red: 0.11, green: 0.10, blue: 0.10, alpha: 1)
     /// 银饰
@@ -46,7 +47,8 @@ public enum HorseTrim {
         guard root.findEntity(named: "HorseTrimHost") == nil else { return }
         let host = root.findEntity(named: "HorseTrimHost") ?? makeHost(in: root)
 
-        recolorHorse(root: root)`n        decorateHooves(root: root)
+        recolorHorse(root: root)
+        decorateHooves(root: root)
         decorateLegWraps(root: root)
         decorateMane(root: root)
         decorateTail(root: root)
