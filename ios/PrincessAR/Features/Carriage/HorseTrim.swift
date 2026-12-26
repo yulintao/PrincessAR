@@ -29,7 +29,7 @@ public enum HorseTrim {
     public static let nodePrefix = "HorseTrim_"
 
     /// 深栗毛色（鬃毛/尾梢）
-    static let maneColor = UIColor(red: 0.24, green: 0.13, blue: 0.09, alpha: 1)
+    static let coatColor = UIColor(red: 0.42, green: 0.24, blue: 0.14, alpha: 1)`n    static let maneColor = UIColor(red: 0.16, green: 0.10, blue: 0.07, alpha: 1)
     /// 蹄铁黑
     static let hoofColor = UIColor(red: 0.11, green: 0.10, blue: 0.10, alpha: 1)
     /// 银饰
@@ -39,14 +39,14 @@ public enum HorseTrim {
     /// 金色饰件
     static let goldColor = UIColor(red: 0.85, green: 0.68, blue: 0.32, alpha: 1)
     /// 绑腿米白
-    static let wrapColor = UIColor(white: 0.90, alpha: 1)
+    static let wrapColor = UIColor(red: 0.30, green: 0.19, blue: 0.13, alpha: 1)
 
     /// 给整棵马车根节点加装饰。重复调用安全（已存在就直接返回）。
     public static func decorate(root: Entity) {
         guard root.findEntity(named: "HorseTrimHost") == nil else { return }
         let host = root.findEntity(named: "HorseTrimHost") ?? makeHost(in: root)
 
-        decorateHooves(root: root)
+        recolorHorse(root: root)`n        decorateHooves(root: root)
         decorateLegWraps(root: root)
         decorateMane(root: root)
         decorateTail(root: root)
@@ -67,6 +67,50 @@ public enum HorseTrim {
 
     // MARK: - 具体部件
 
+    /// 把低模马原本的白模刷成栗色：只动 `Horse_*` 节点下的网格，
+    /// 马车车厢、车轮、灯笼一概不碰。
+    private static func recolorHorse(root: Entity) {
+        let coatNodes: [String] = [
+            CarriageNode.horseBody.rawValue, CarriageNode.horseNeck.rawValue,
+            CarriageNode.horseHead.rawValue,
+            CarriageNode.horseLegFrontLeft.rawValue, CarriageNode.horseLegFrontRight.rawValue,
+            CarriageNode.horseLegRearLeft.rawValue, CarriageNode.horseLegRearRight.rawValue,
+            CarriageNode.horseKneeFrontLeft.rawValue, CarriageNode.horseKneeFrontRight.rawValue,
+            CarriageNode.horseKneeRearLeft.rawValue, CarriageNode.horseKneeRearRight.rawValue,
+            CarriageNode.horseEarLeft.rawValue, CarriageNode.horseEarRight.rawValue
+        ]
+        let hairNodes: [String] = [
+            CarriageNode.horseMane.rawValue, CarriageNode.horseTail.rawValue,
+            CarriageNode.horseTailTip.rawValue
+        ]
+        for name in coatNodes {
+            guard let node = root.findEntity(named: name) else { continue }
+            paint(node, color: coatColor)
+        }
+        for name in hairNodes {
+            guard let node = root.findEntity(named: name) else { continue }
+            paint(node, color: maneColor)
+        }
+        // 蹄子本身（膝节点下的圆柱）压黑，跟蹄铁连成一体
+        for name in [CarriageNode.horseKneeFrontLeft.rawValue, CarriageNode.horseKneeFrontRight.rawValue,
+                     CarriageNode.horseKneeRearLeft.rawValue, CarriageNode.horseKneeRearRight.rawValue] {
+            guard let knee = root.findEntity(named: name) else { continue }
+            for child in knee.children where child.name.hasPrefix(nodePrefix) == false {
+                paint(child, color: hoofColor)
+            }
+        }
+    }
+
+    /// 递归把网格换成纯色材质（低模资产是纯色 blockout，没有贴图可丢）。
+    private static func paint(_ entity: Entity, color: UIColor) {
+        if var model = entity.components[ModelComponent.self] {
+            model.materials = [SimpleMaterial(color: color, isMetallic: false)]
+            entity.components[ModelComponent.self] = model
+        }
+        for child in entity.children {
+            paint(child, color: color)
+        }
+    }
     private static func decorateHooves(root: Entity) {
         let knees: [(String, String)] = [
             (CarriageNode.horseKneeFrontLeft.rawValue, "FL"),
@@ -205,9 +249,10 @@ public enum HorseTrim {
         trim.position = SIMD3<Float>(b.center.x, b.max.y + b.extents.y * 0.12, b.center.z)
         body.addChild(trim)
 
-        // 胸饰：挂在马胸前的一块金色圆牌
-        let chest = sphere(name: "\(nodePrefix)ChestGem",
-                           radius: max(0.01, b.extents.y * 0.10), color: goldColor, metallic: true)
+        // 胸饰：扁平的一块金色胸牌（球体在低模马上会变成"贴了个球"，改成薄片）
+        let chest = box(name: "\(nodePrefix)ChestPlate",
+                        size: SIMD3<Float>(b.extents.x * 0.10, b.extents.y * 0.30, b.extents.z * 0.28),
+                        color: goldColor, metallic: true)
         chest.position = SIMD3<Float>(b.max.x + b.extents.x * 0.02, b.center.y, b.center.z)
         body.addChild(chest)
     }

@@ -39,6 +39,19 @@ public enum PrincessBoarding {
         max(0.12, geometry.wheelRadius * 2 * geometry.carriageScale * 0.72)
     }
 
+    /// 上车后往车厢里再走进去的内缩距离。只站在门口会变成"人贴在车厢外壁上"，
+    /// 截图里就是她半个身子挂在车后。
+    public static let cabinInset: Float = 0.20
+
+    /// 车厢内的落点：从门中心沿"人→车"方向内缩。
+    public static func cabinPoint(door: SIMD3<Float>,
+                                  carCenter: SIMD3<Float>,
+                                  home: SIMD3<Float>) -> SIMD3<Float> {
+        let outside = standPoint(door: door, carCenter: carCenter, home: home)
+        let dir = SIMD3<Float>(door.x - outside.x, 0, door.z - outside.z)
+        let inward = simd_length(dir) > 1e-4 ? simd_normalize(dir) : SIMD3<Float>(0, 0, 0)
+        return SIMD3<Float>(door.x + inward.x * cabinInset, home.y, door.z + inward.z * cabinInset)
+    }
     /// 车门外的站立点：从门中心沿"车→人"的水平外向推 `standGap`，
     /// 高度仍落在地面（上台阶是后一段）。
     public static func standPoint(door: SIMD3<Float>,

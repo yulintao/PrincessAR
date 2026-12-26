@@ -1179,7 +1179,7 @@ public final class PrincessARViewModel: ObservableObject {
     private var walkElapsed: Float = 0
     private var walkStart: SIMD3<Float> = .zero
     private var walkEnd: SIMD3<Float> = .zero
-    private var walkLift: Float = 0
+    private var walkLift: Float = 0`n    private var walkInside: SIMD3<Float> = .zero
     private var walkDuration: Float = 1.30
     /// 上车后她相对"车厢锚点"的固定偏移，驱车时整段跟着车走。
     private var boardOffset: SIMD3<Float> = .zero
@@ -1204,7 +1204,9 @@ public final class PrincessARViewModel: ObservableObject {
         walkEnd = PrincessBoarding.standPoint(door: door.position(relativeTo: nil),
                                               carCenter: carWorld,
                                               home: princessHomePosition)
-        walkLift = PrincessBoarding.floorHeight(carriage.geometry)
+        walkInside = PrincessBoarding.cabinPoint(door: door.position(relativeTo: nil),
+                                                   carCenter: carWorld,
+                                                   home: princessHomePosition)`n        walkLift = PrincessBoarding.floorHeight(carriage.geometry)
         walkDuration = PrincessBoarding.walkDuration(
             forDistance: PrincessBoarding.flatDistance(walkStart, walkEnd))
         boardOffset = walkEnd - carWorld
@@ -1243,8 +1245,13 @@ public final class PrincessARViewModel: ObservableObject {
         let liftT = walkElapsed <= walkDuration
             ? 0
             : min(1, (walkElapsed - walkDuration) / PrincessBoarding.liftDuration)
-        let up = walkLift * PrincessBoarding.progress(liftT)
-        entity.position = PrincessBoarding.position(start: walkStart, end: walkEnd,
+        let lift = PrincessBoarding.progress(liftT)
+        let up = walkLift * lift
+        // 平面走到门口后，抬脚这一段继续往里挪进车厢：只停在门口会"贴在外面"。
+        let end = SIMD3<Float>(walkEnd.x + (walkInside.x - walkEnd.x) * lift,
+                               walkEnd.y + (walkInside.y - walkEnd.y) * lift,
+                               walkEnd.z + (walkInside.z - walkEnd.z) * lift)
+        entity.position = PrincessBoarding.position(start: walkStart, end: end,
                                                    up: up, progress: walkT)
         let yaw = PrincessBoarding.facingYaw(lookingAt: walkEnd, from: walkStart)
         entity.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
@@ -1259,7 +1266,7 @@ public final class PrincessARViewModel: ObservableObject {
         isPrincessWalking = false
         isPrincessBoarded = true
         if let entity = princess.entity {
-            entity.position = walkEnd + SIMD3<Float>(0, walkLift, 0)
+            entity.position = walkInside + SIMD3<Float>(0, walkLift, 0)
         }
         _ = try? princess.playIdle()
         stageMark("board:done")

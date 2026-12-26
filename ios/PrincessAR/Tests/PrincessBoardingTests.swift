@@ -57,6 +57,20 @@ final class PrincessBoardingTests: XCTestCase {
         XCTAssertEqual(lifted.z, end.z, accuracy: 1e-5)
     }
 
+    func testCabinPointIsInsideTheCarriage() {
+        let door = SIMD3<Float>(0.26, 0.30, -1.05)
+        let point = PrincessBoarding.cabinPoint(door: door, carCenter: carCenter, home: home)
+        let flat = SIMD2<Float>(point.x - door.x, point.z - door.z)
+        XCTAssertEqual(simd_length(flat), PrincessBoarding.cabinInset, accuracy: 1e-4,
+                       "上车落点要在车厢里，只站在门口等于挂在车外")
+        // 内缩方向必须和"站到门外"正好相反
+        let outside = PrincessBoarding.standPoint(door: door, carCenter: carCenter, home: home)
+        let outDir = SIMD2<Float>(outside.x - door.x, outside.z - door.z)
+        let inDir = SIMD2<Float>(point.x - door.x, point.z - door.z)
+        XCTAssertLessThan(simd_dot(simd_normalize(outDir), simd_normalize(inDir)), -0.9,
+                          "内缩方向反了：人会穿到车头外侧")
+    }
+
     func testWalkDurationKeepsASteadyPace() {
         // 固定步速：走 0.7 m 与走 1.2 m，每米耗时必须一致（不夹上下限时）
         // 0.6 m 与 1.2 m 都在夹限区间内：时长必须严格等比，步速才是恒定的。
