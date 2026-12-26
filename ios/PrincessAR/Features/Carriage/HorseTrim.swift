@@ -23,7 +23,6 @@ import RealityKit
 import UIKit
 import simd
 
-@MainActor
 public enum HorseTrim {
 
     /// 所有装饰件统一加这个前缀，方便测试统计、也方便重复加载时先去重。
