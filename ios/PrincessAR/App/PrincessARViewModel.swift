@@ -1179,7 +1179,7 @@ public final class PrincessARViewModel: ObservableObject {
     private var walkElapsed: Float = 0
     private var walkStart: SIMD3<Float> = .zero
     private var walkEnd: SIMD3<Float> = .zero
-    private var walkLift: Float = 0
+    private var walkLift: Float = 0`n    private var walkDuration: Float = 1.30
     /// 上车后她相对"车厢锚点"的固定偏移，驱车时整段跟着车走。
     private var boardOffset: SIMD3<Float> = .zero
 
@@ -1203,7 +1203,7 @@ public final class PrincessARViewModel: ObservableObject {
         walkEnd = PrincessBoarding.standPoint(door: door.position(relativeTo: nil),
                                               carCenter: carWorld,
                                               home: princessHomePosition)
-        walkLift = PrincessBoarding.floorHeight(carriage.geometry)
+        walkLift = PrincessBoarding.floorHeight(carriage.geometry)`n        walkDuration = PrincessBoarding.walkDuration(`n            forDistance: PrincessBoarding.flatDistance(walkStart, walkEnd))
         boardOffset = walkEnd - carWorld
         walkElapsed = 0
         isPrincessWalking = true
@@ -1236,10 +1236,10 @@ public final class PrincessARViewModel: ObservableObject {
             return
         }
         walkElapsed += Float(delta)
-        let walkT = min(1, walkElapsed / PrincessBoarding.walkDuration)
-        let liftT = walkElapsed <= PrincessBoarding.walkDuration
+        let walkT = min(1, walkElapsed / max(walkDuration, 0.1))
+        let liftT = walkElapsed <= walkDuration
             ? 0
-            : min(1, (walkElapsed - PrincessBoarding.walkDuration) / PrincessBoarding.liftDuration)
+            : min(1, (walkElapsed - walkDuration) / PrincessBoarding.liftDuration)
         let up = walkLift * PrincessBoarding.progress(liftT)
         entity.position = PrincessBoarding.position(start: walkStart, end: walkEnd,
                                                    up: up, progress: walkT)

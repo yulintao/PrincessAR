@@ -57,6 +57,24 @@ final class PrincessBoardingTests: XCTestCase {
         XCTAssertEqual(lifted.z, end.z, accuracy: 1e-5)
     }
 
+    func testWalkDurationKeepsASteadyPace() {
+        // 固定步速：走 0.7 m 与走 1.2 m，每米耗时必须一致（不夹上下限时）
+        let near = PrincessBoarding.walkDuration(forDistance: 1.0)
+        let far = PrincessBoarding.walkDuration(forDistance: 2.0)
+        XCTAssertEqual(far, near * 2, accuracy: 1e-4, "走路忽快忽慢就是这里算错了")
+        XCTAssertEqual(PrincessBoarding.walkDuration(forDistance: 0.1), 1.0, accuracy: 1e-5,
+                       "再近也不能一帧瞬移")
+        XCTAssertEqual(PrincessBoarding.walkDuration(forDistance: 9), 2.6, accuracy: 1e-5,
+                       "再远也不能走出镜头")
+    }
+
+    func testFlatDistanceIgnoresHeight() {
+        let a = SIMD3<Float>(0, 0, 0)
+        let b = SIMD3<Float>(3, 5, 4)
+        XCTAssertEqual(PrincessBoarding.flatDistance(a, b), 5, accuracy: 1e-5)
+        XCTAssertEqual(PrincessBoarding.flatDistance(a, SIMD3<Float>(0, 9, 0)), 0, accuracy: 1e-5)
+    }
+
     func testFloorHeightScalesWithTheCarriage() {
         let geometry = CarriageGeometry.blockout
         let expected = max(0.12, geometry.wheelRadius * 2 * geometry.carriageScale * 0.72)

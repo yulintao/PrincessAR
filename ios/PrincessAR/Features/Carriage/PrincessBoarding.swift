@@ -14,9 +14,19 @@ import simd
 
 public enum PrincessBoarding {
 
-    /// 走到车门前的时长（秒）。1.3 s 走 0.8 m 左右 ≈ 0.6 m/s，
-    /// 跟 walk 动作的步幅节奏对得上，不会出现"腿在原地划、人平移"。
-    public static let walkDuration: Float = 1.30
+    /// 默认步速（米/秒）。固定步速而不是固定时长：距离远近不同，
+    /// 用固定时长就会出现"走近处慢悠悠、走远处小跑"的忽快忽慢。
+    public static let walkSpeed: Float = 0.50
+
+    /// 走到车门前的时长（秒）：距离 ÷ 步速，夹在 1.0…2.6 s 之间。
+    public static func walkDuration(forDistance distance: Float) -> Float {
+        min(2.6, max(1.0, distance / max(walkSpeed, 0.05)))
+    }
+
+    /// 平地上的两点距离（忽略高度）。
+    public static func flatDistance(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
+        simd_length(SIMD2<Float>(b.x - a.x, b.z - a.z))
+    }
 
     /// 抬脚踏上踏板的时长。短一点，是"一步跨上去"，不是慢慢浮起来。
     public static let liftDuration: Float = 0.35
