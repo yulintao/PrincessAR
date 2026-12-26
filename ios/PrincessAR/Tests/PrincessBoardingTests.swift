@@ -59,8 +59,10 @@ final class PrincessBoardingTests: XCTestCase {
 
     func testWalkDurationKeepsASteadyPace() {
         // 固定步速：走 0.7 m 与走 1.2 m，每米耗时必须一致（不夹上下限时）
-        let near = PrincessBoarding.walkDuration(forDistance: 1.0)
-        let far = PrincessBoarding.walkDuration(forDistance: 2.0)
+        // 0.6 m 与 1.2 m 都在夹限区间内：时长必须严格等比，步速才是恒定的。
+        let near = PrincessBoarding.walkDuration(forDistance: 0.6)
+        let far = PrincessBoarding.walkDuration(forDistance: 1.2)
+        XCTAssertEqual(near, 1.2, accuracy: 1e-4)
         XCTAssertEqual(far, near * 2, accuracy: 1e-4, "走路忽快忽慢就是这里算错了")
         XCTAssertEqual(PrincessBoarding.walkDuration(forDistance: 0.1), 1.0, accuracy: 1e-5,
                        "再近也不能一帧瞬移")
