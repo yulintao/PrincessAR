@@ -434,6 +434,7 @@ public final class PrincessARViewModel: ObservableObject {
     /// 车厢中心在屏幕上的投影（0…1 归一化）。nil = 不在视野内（还在画外、或在相机背后）。
     @Published public private(set) var carriageScreenPoint: CGPoint?
     private var carriageProbeStamp: Date = .distantPast
+    private var princessProbeStamp = Date.distantPast
 
     /// 为什么要有这个探针：`ui-22` 那张"马车正在入场"的截图里根本看不到车，
     /// 测试却只断言"没崩、没弹错误框"，一路绿灯。移到画外、穿到镜头后面都测不出来。
@@ -465,6 +466,34 @@ public final class PrincessARViewModel: ObservableObject {
         replaceCarriageToken(String(format: "carriage@%.2f,%.2f", normalized.x, normalized.y))
     }
 
+    /// 公主的屏幕探针：UI 测试靠它断言"她确实朝马车走了、站上去了"。
+    func updatePrincessScreenProbe(force: Bool = false) {
+        let now = Date()
+        if !force, now.timeIntervalSince(princessProbeStamp) < 0.4 { return }
+        princessProbeStamp = now
+        guard let arView, let entity = princess.entity, entity.isEnabled,
+              arView.bounds.width > 1, arView.bounds.height > 1 else {
+            replacePrincessToken("princess:off")
+            return
+        }
+        let head = entity.position(relativeTo: nil) + SIMD3<Float>(0, 1.0, 0)
+        let depth = head.z - arView.cameraTransform.translation.z
+        guard depth < -0.3, let screen = arView.project(head) else {
+            replacePrincessToken("princess:off")
+            return
+        }
+        let size = arView.bounds.size
+        let nx = screen.x / size.width
+        let ny = screen.y / size.height
+        replacePrincessToken(String(format: "princess@%.2f,%.2f", nx, ny))
+    }
+
+    private func replacePrincessToken(_ token: String) {
+        var parts = stageDiag.components(separatedBy: " → ")
+        parts.removeAll { $0.hasPrefix("princess@") || $0 == "princess:off" }
+        parts.append(token)
+        stageDiag = parts.joined(separator: " → ")
+    }
     /// 探针 token 每帧刷新，但不能让 stageDiag 无限增长：同名前缀的旧 token 先剔掉。
     private func replaceCarriageToken(_ token: String) {
         var parts = stageDiag.components(separatedBy: " → ")
@@ -1126,6 +1155,10 @@ public final class PrincessARViewModel: ObservableObject {
         _ = entranceMachine.abort(reason: reason)
         carriage.setHidden(true)
         updateCarriageScreenProbe(force: true)
+        stopWalkTimer()
+        isPrincessWalking = false
+        isPrincessBoarded = false
+        boardOffset = .zero
         if let entity = princess.entity { entity.position = princessHomePosition }
         _ = try? princess.playIdle()
         horseSmoother.reset()
@@ -1134,6 +1167,101 @@ public final class PrincessARViewModel: ObservableObject {
         }
     }
 
+    // MARK: - 上车：走到车门、踏上踏板（§37）
+
+    /// 用户在最新一轮的诉求是"人可以正常走动到马车上，步子要匀称正常"。
+    /// 旧版只有下车：车一停就"人从门里滑出来"。这一版把方向反过来：
+    /// 车停稳 → 公主朝车门走过去（播 walk 动作、朝向随行进方向）→ 踏上踏板。
+    @Published public private(set) var isPrincessWalking = false
+    @Published public private(set) var isPrincessBoarded = false
+
+    private var walkTimer: Timer?
+    private var walkElapsed: Float = 0
+    private var walkStart: SIMD3<Float> = .zero
+    private var walkEnd: SIMD3<Float> = .zero
+    private var walkLift: Float = 0
+    /// 上车后她相对"车厢锚点"的固定偏移，驱车时整段跟着车走。
+    private var boardOffset: SIMD3<Float> = .zero
+
+    /// 停稳之后先上车，上去了才允许驱车；否则会出现"车开走了人还杵在原地"。
+    public var canBoardCarriage: Bool {
+        isCarriageLoaded && entrancePhase == .princessArrived
+            && !isPrincessWalking && !isPrincessBoarded
+            && !isCarriageDriving && driveTimer == nil
+    }
+
+    /// 走到车门外侧站定，再踏一步上车。动画与位移同一段计时驱动，避免"腿在原地划、人平移"。
+    public func boardCarriage() {
+        guard canBoardCarriage,
+              let princessEntity = princess.entity,
+              let root = carriage.root,
+              let door = root.findEntity(named: CarriageNode.door.rawValue)
+        else { return }
+
+        let carWorld = root.position(relativeTo: nil)
+        walkStart = princessEntity.position
+        walkEnd = PrincessBoarding.standPoint(door: door.position(relativeTo: nil),
+                                              carCenter: carWorld,
+                                              home: princessHomePosition)
+        walkLift = PrincessBoarding.floorHeight(carriage.geometry)
+        boardOffset = walkEnd - carWorld
+        walkElapsed = 0
+        isPrincessWalking = true
+        stageMark("board:begin")
+        // 立刻切成 walk：idle 是叉腰站姿，拿它平移就是"滑步"。
+        _ = try? princess.playWalk()
+        startWalkTimer()
+    }
+
+    private func startWalkTimer() {
+        stopWalkTimer()
+        let fps = performance.frameRate > 0 ? performance.frameRate : 30
+        let step = 1.0 / fps
+        walkTimer = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.tickWalk(delta: step)
+            }
+        }
+    }
+
+    private func stopWalkTimer() {
+        walkTimer?.invalidate()
+        walkTimer = nil
+    }
+
+    /// 一帧：0…walkDuration 走完平面移动，最后 liftDuration 抬脚上车。
+    func tickWalk(delta: TimeInterval) {
+        guard isPrincessWalking, let entity = princess.entity else {
+            stopWalkTimer()
+            return
+        }
+        walkElapsed += Float(delta)
+        let walkT = min(1, walkElapsed / PrincessBoarding.walkDuration)
+        let liftT = walkElapsed <= PrincessBoarding.walkDuration
+            ? 0
+            : min(1, (walkElapsed - PrincessBoarding.walkDuration) / PrincessBoarding.liftDuration)
+        let up = walkLift * PrincessBoarding.progress(liftT)
+        entity.position = PrincessBoarding.position(start: walkStart, end: walkEnd,
+                                                   up: up, progress: walkT)
+        let yaw = PrincessBoarding.facingYaw(lookingAt: walkEnd, from: walkStart)
+        entity.orientation = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+
+        if liftT >= 1 {
+            finishBoarding()
+        }
+    }
+
+    private func finishBoarding() {
+        stopWalkTimer()
+        isPrincessWalking = false
+        isPrincessBoarded = true
+        if let entity = princess.entity {
+            entity.position = walkEnd + SIMD3<Float>(0, walkLift, 0)
+        }
+        _ = try? princess.playIdle()
+        stageMark("board:done")
+        updatePrincessScreenProbe(force: true)
+    }
     // MARK: - 马车驾驶（到站后还能操作）
 
     /// 入场演完之后，马车不是"死"在停车点：点一次"驱车"，车马就沿车头方向
@@ -1150,10 +1278,11 @@ public final class PrincessARViewModel: ObservableObject {
 
     /// 只有"车已经停稳、下车完毕"才允许驱车，免得和入场动画抢同一根 Transform。
     public var canDriveCarriage: Bool {
-        isCarriageLoaded && entrancePhase == .princessArrived && driveTimer == nil
+        isCarriageLoaded && entrancePhase == .princessArrived
+            && isPrincessBoarded && !isPrincessWalking && driveTimer == nil
     }
 
-    public func driveCarriageForward(metres: Float = 0.45) {
+    public func driveCarriageForward(metres: Float = 0.24) {
         guard canDriveCarriage else { return }
         let parked = CarriageMotion.pose(phase: .princessArrived, progress: 1,
                                          geometry: carriage.geometry)
@@ -1225,7 +1354,14 @@ public final class PrincessARViewModel: ObservableObject {
         let horse = HorseGait.pose(distance: metres, speed: smoothed,
                                    geometry: horseGeometry, time: driveElapsed)
         carriage.apply(pose, horse: horse, origin: princessHomePosition)
+        // 人已经在车上就整段跟着走：否则会出现"车启动了、公主留在原地"，
+        // 也就是用户说的"交互逻辑不顺畅"。
+        if isPrincessBoarded, let entity = princess.entity {
+            entity.position = princessHomePosition + pose.offset
+                + boardOffset + SIMD3<Float>(0, walkLift, 0)
+        }
         updateCarriageScreenProbe()
+        updatePrincessScreenProbe()
 
         if t >= 1 {
             stopDriveTimer()
@@ -1295,14 +1431,16 @@ public final class PrincessARViewModel: ObservableObject {
         updateCarriageScreenProbe()
 
         if let entity = princess.entity {
+            // 本节诉求变成"人走向马车"：入场阶段她就在原点等着，不再从车里滑出来，
+            // 否则会看到"先下车回原点、再走回车门"的来回折返。
             switch phase {
-            case .princessExiting:
+            case .princessExiting, .princessArrived:
                 entity.position = princessHomePosition
-                    + CarriageMotion.exitOffset(progress: progress, geometry: carriage.geometry)
             default:
                 entity.position = princessHomePosition
             }
         }
+        updatePrincessScreenProbe()
         if phase == .princessArrived {
             finishEntrance()
         }
@@ -1311,8 +1449,8 @@ public final class PrincessARViewModel: ObservableObject {
     private func applyEntranceSideEffects(for phase: EntrancePhase) {
         switch phase {
         case .doorOpening, .princessExiting:
-            // 出门前先把待机换成走路，避免"滑步下车"。
-            _ = try? princess.playWalk()
+            // 她站在原点看车进来：待机就好，这一版不再"从门里走出来"。
+            _ = try? princess.playIdle()
         case .princessArrived:
             finishEntrance()
         case .aborted:

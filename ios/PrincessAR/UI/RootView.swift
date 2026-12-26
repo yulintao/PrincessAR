@@ -181,13 +181,17 @@ public struct RootView: View {
 
             HStack(spacing: 14) {
                 // 三重身份：入场中=打断；已停稳=驱车（再往前挪一段）；其余=召唤入场。
+                // 四段身份：入场中=打断；停稳=上车；上车后=驱车；驱车中=停车；其余=召唤。
                 controlButton(systemName: "car.fill",
                               label: viewModel.isCarriageDriving ? "停车"
-                                  : (viewModel.canDriveCarriage ? "驱车" : "马车")) {
+                                  : (viewModel.canBoardCarriage ? "上车"
+                                      : (viewModel.canDriveCarriage ? "驱车" : "马车"))) {
                     if viewModel.state == .entering {
                         viewModel.abortEntrance(reason: "button abort")
                     } else if viewModel.isCarriageDriving {
                         viewModel.stopCarriageDrive()
+                    } else if viewModel.canBoardCarriage {
+                        viewModel.boardCarriage()
                     } else if viewModel.canDriveCarriage {
                         viewModel.driveCarriageForward()
                     } else {
@@ -195,7 +199,8 @@ public struct RootView: View {
                     }
                 }
                 .opacity(viewModel.canStartEntrance || viewModel.state == .entering
-                         || viewModel.canDriveCarriage || viewModel.isCarriageDriving ? 1 : 0.4)
+                         || viewModel.canBoardCarriage || viewModel.canDriveCarriage
+                         || viewModel.isCarriageDriving ? 1 : 0.4)
                 .disabled(!(viewModel.canStartEntrance || viewModel.state == .entering
                             || viewModel.canDriveCarriage || viewModel.isCarriageDriving))
                 .accessibilityIdentifier("entranceButton")

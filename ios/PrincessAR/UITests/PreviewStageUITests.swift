@@ -320,7 +320,7 @@ final class PreviewStageUITests: XCTestCase {
 
     /// 到站之后马车必须还能操作：按钮要变成「驱车」，点下去车马真的往前走。
     /// 用户第 4 条"马车不能操作"当初就是这么个现象——入场演完按钮一灰，再点没反应。
-    func testCarriageCanBeDrivenAfterParking() throws {
+    func testPrincessWalksToTheCarriageThenDrives() throws {
         let app = XCUIApplication()
         app.launch()
 
@@ -339,14 +339,39 @@ final class PreviewStageUITests: XCTestCase {
         XCTAssertTrue(carriageButton.waitForExistence(timeout: 10), "HUD 上应该有马车按钮")
         carriageButton.tap()
 
-        // 等入场演完：按钮标题会从「马车」变成「驱车」。
+        // 等入场演完：按钮标题会从「马车」变成「上车」（用户新诉求：先走上去再驱车）。
         var parked = false
         let parkedDeadline = Date().addingTimeInterval(40)
         while Date() < parkedDeadline {
-            if carriageButton.label.contains("驱车") { parked = true; break }
+            if carriageButton.label.contains("上车") { parked = true; break }
             Thread.sleep(forTimeInterval: 2)
         }
-        XCTAssertTrue(parked, "入场演完按钮还是「\(carriageButton.label)」，驱车根本叫不出来")
+        XCTAssertTrue(parked, "入场演完按钮还是「\(carriageButton.label)」，上车这一步根本没出现")
+
+        func princessX() -> Double? {
+            let tokens = stageDiag(app).components(separatedBy: " → ")
+            guard let token = tokens.last(where: { $0.hasPrefix("princess@") }) else { return nil }
+            let numbers = token.dropFirst("princess@".count).split(separator: ",")
+            guard numbers.count == 2 else { return nil }
+            return Double(numbers[0])
+        }
+
+        let princessBefore = princessX()
+        carriageButton.tap()
+        // 她走到车门再踏上踏板：走完按钮会变成「驱车」。
+        var boarded = false
+        let boardDeadline = Date().addingTimeInterval(15)
+        while Date() < boardDeadline {
+            if carriageButton.label.contains("驱车") { boarded = true; break }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        capture(name: "ui-26-boarded", note: "点过「上车」之后")
+        XCTAssertTrue(boarded, "点了上车按钮还是「\(carriageButton.label)」，人没走到车上")
+        XCTAssertFalse(app.alerts.count > 0, "上车不该弹错误框")
+        if let before = princessBefore, let after = princessX() {
+            XCTAssertNotEqual(before, after, accuracy: 0.0005,
+                              "公主位置一点没变，等于原地滑了一下没走过去")
+        }
 
         func carriageX() -> Double? {
             let tokens = stageDiag(app).components(separatedBy: " → ")

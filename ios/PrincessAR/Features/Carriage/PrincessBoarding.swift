@@ -1,0 +1,71 @@
+//
+//  PrincessBoarding.swift
+//  PrincessAR
+//
+//  用户新诉求："人可以正常走动到马车上，步子要匀称正常"。
+//  上一版只有"下车"：马车开到跟前，公主从车门滑出来回到原点，全程脚不落地也没方向。
+//  这一版补"上车"：从原点走到车门外侧站定，再踏上踏板进车厢。
+//
+//  这里只放纯几何/时间逻辑，方便单测；真正驱动实体在 ViewModel 里。
+//
+
+import Foundation
+import simd
+
+public enum PrincessBoarding {
+
+    /// 走到车门前的时长（秒）。1.3 s 走 0.8 m 左右 ≈ 0.6 m/s，
+    /// 跟 walk 动作的步幅节奏对得上，不会出现"腿在原地划、人平移"。
+    public static let walkDuration: Float = 1.30
+
+    /// 抬脚踏上踏板的时长。短一点，是"一步跨上去"，不是慢慢浮起来。
+    public static let liftDuration: Float = 0.35
+
+    /// 站在车门外侧、离门多远。太近会穿进门框，太远又够不着踏板。
+    public static let standGap: Float = 0.34
+
+    /// 车厢地板高度：车轮直径的一半再扣一点，正好是踏板上沿。
+    public static func floorHeight(_ geometry: CarriageGeometry) -> Float {
+        max(0.12, geometry.wheelRadius * 2 * geometry.carriageScale * 0.72)
+    }
+
+    /// 车门外的站立点：从门中心沿"车→人"的水平外向推 `standGap`，
+    /// 高度仍落在地面（上台阶是后一段）。
+    public static func standPoint(door: SIMD3<Float>,
+                                  carCenter: SIMD3<Float>,
+                                  home: SIMD3<Float>) -> SIMD3<Float> {
+        var outward = SIMD3<Float>(door.x - carCenter.x, 0, door.z - carCenter.z)
+        if simd_length(outward) < 1e-4 {
+            // 门正好落在车身中心（资源里门贴在侧面中间），退化成"朝公主那边"。
+            outward = SIMD3<Float>(home.x - carCenter.x, 0, home.z - carCenter.z)
+        }
+        let dir = simd_length(outward) > 1e-4 ? simd_normalize(outward) : SIMD3<Float>(0, 0, 1)
+        return SIMD3<Float>(door.x + dir.x * standGap, home.y, door.z + dir.z * standGap)
+    }
+
+    /// 朝向：模型正面朝 −Z，所以"看向 d"的偏航是 atan2(dx, −dz)。
+    /// 之前下车那版根本没写朝向，人一边平移一边保持正面朝镜头，看着像飘。
+    public static func facingYaw(lookingAt target: SIMD3<Float>,
+                                 from origin: SIMD3<Float>) -> Float {
+        let d = target - origin
+        if simd_length(SIMD2<Float>(d.x, d.z)) < 1e-4 { return 0 }
+        return atan2(d.x, -d.z)
+    }
+
+    /// 缓入缓出：起步不窜、到点不撞门。
+    public static func progress(_ t: Float) -> Float {
+        let clamped = min(max(t, 0), 1)
+        return clamped * clamped * (3 - 2 * clamped)
+    }
+
+    /// 行走中的位置。`lift` 只在最后一段抬起来，走路时脚一直在地面。
+    public static func position(start: SIMD3<Float>,
+                                end: SIMD3<Float>,
+                                up: Float,
+                                progress: Float) -> SIMD3<Float> {
+        let p = self.progress(progress)
+        return SIMD3<Float>(start.x + (end.x - start.x) * p,
+                            start.y + (end.y - start.y) * p + up,
+                            start.z + (end.z - start.z) * p)
+    }
+}

@@ -155,6 +155,9 @@ public final class CarriageController {
             throw CarriageError.nodesMissing(names: missing)
         }
         root = entity
+        // "马匹要拟真"：模型是低模 blockout，这里给马加蹄铁/护腿/鬃毛/尾梢/笼头/鞍垫，
+        // 都是挂在原节点下的子实体，不影响节点契约，也跟着步态动画走。
+        HorseTrim.decorate(root: entity)
         let body = entity.findEntity(named: CarriageNode.horseBody.rawValue)
         horseBodyBase = body?.position
         // "世界向上"在 `Horse_Body` 父节点本地空间里的方向。资源带着
