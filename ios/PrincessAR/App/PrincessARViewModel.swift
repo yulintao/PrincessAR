@@ -124,7 +124,7 @@ public final class PrincessARViewModel: ObservableObject {
     private var cameraMoveKind: CameraMoveKind = .pushIn
 
     /// 播一段运镜。景别与运镜是两件事：景别决定"看多近"，运镜决定"怎么过去"。
-    public func playCameraMove(_ kind: CameraMoveKind) {
+    func playCameraMove(_ kind: CameraMoveKind) {
         cameraMoveKind = kind
         cameraMoveName = kind.displayName
         guard let rig = cameraRig else {
@@ -136,7 +136,7 @@ public final class PrincessARViewModel: ObservableObject {
     }
 
     /// 按顺序轮换运镜，一个按钮走完八种镜头语法。
-    public func cycleCameraMove() {
+    func cycleCameraMove() {
         let all = CameraMoveKind.allCases
         let index = all.firstIndex(of: cameraMoveKind) ?? 0
         playCameraMove(all[(index + 1) % all.count])
