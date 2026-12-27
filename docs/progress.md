@@ -2358,3 +2358,26 @@ run `51878866866`（`93bda3c`）**全绿**，新增的 `ui-26-boarded` 第一次
 
 未接线：MediaPipe 推理后端（需 SPM 依赖 `MediaPipeTasksVision` + ARKit 帧转 MPImage）、
 手势到 `SceneManipulator` 的动作派发、截图对话的 UI 面板与多模态服务调用。
+
+## §42 导演层：景别与运镜（镜头语言进 App）
+
+用户要求"PrincessAR 整个项目要学会用镜头语言、会运镜"。原来只有全身/特写两档硬跳，
+点一下镜头瞬移，观感是截图不是电影。新增 `Features/Camera/CameraDirector.swift`：
+
+- 五档景别 `CameraFraming`（远景 3.30 m / 全景 2.15 m / 中景 1.45 m / 近景 0.85 m / 特写 0.55 m 处的机位 + 各自注视点），
+  `subject` 与 `PreviewStageLayout.princessPosition` 同坐标系，数值直接对得上舞台。
+- 八种运镜 `CameraMoveKind`：推近（换下一档景别，2.4 s）、拉远（上一档，2.8 s，比推更慢以交代空间）、
+  左摇/右摇（机位不动、注视点绕主角转 ±0.30 rad，2.0 s）、环绕（−0.9 rad 走圆弧，4.0 s）、
+  升起/下压（±0.55 m，3.0 s，下压有 0.35 m 地板保护）、甩镜（−0.55 rad，0.55 s）。
+- `CameraMovePlan` 含 from/to/duration/arcCenter；有弧心时按方位角插值、机位水平半径恒定，
+  这样"摇"和"移"不会变成贴脸平移。
+- `CameraEasing`：easeInOutCubic（推拉标准）、easeOutQuint（甩镜急停）、linear；
+  `pose(_:progress:)` 对进度夹限，越界返回端点，不会飞出舞台。
+
+测试 `Tests/CameraDirectorTests.swift` 14 条：景别距离严格递减、循环回到远景、推近单调且终点精确落到下一档、
+特写不能再推/远景不能再拉、拉远时长大于推近、摇镜机位不动且到主角距离守恒、环绕水平半径恒定并横向位移、
+升起抬高机位与视线、下压不穿地板、甩镜时长不足常规摇镜一半、进度夹限、三种缓动端点与单调性、
+八种运镜 × 五档景别全部生成合法计划（时长 ≥ 0.2 s）。
+
+未接线：`PreviewStageView` 的相机挂 `CameraDirector` 逐帧采样（CADisplayLink 或 RealityKit 更新回调），
+RootView 的"镜头"按钮换成景别轮换 + 运镜选择两段式。
