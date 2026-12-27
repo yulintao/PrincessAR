@@ -2341,3 +2341,20 @@ run `51878866866`（`93bda3c`）**全绿**，新增的 `ui-26-boarded` 第一次
   矩阵带位移与等比缩放、重置、贴地，以及地图存档真文件往返与版本拒绝。
 
 下一步（未接线）：`ARContainerView` 加单指拖动 / 双指扭转 / 双指捏合手势，`RootView` 加「存地图 / 读地图」入口。
+
+## §41 手势交互（MediaPipe Hand Landmarker）与截图对话（Vidu 3 式）
+
+- `Features/Interaction/HandGesture.swift`：21 个关键点 → 手势 → 操作 的纯几何层。
+  `palmSize` 用「手腕→中指根」做归一化基准，远近自动适配；
+  `pinch < 0.28`、`openPalm > 1.70`、`grab < 1.15`、`point` 要求只有食指伸出；
+  `swipe` 阈值 0.22 归一化横向位移；`HandGestureDebouncer` 连续 3 帧一致才确认，防抖误触。
+  映射表：pinch→confirm、grab→move、openPalm→scale、point→select、左右滑→换装。
+  故意不吃 MediaPipe 类型，单测能直接构造 21 点跑。
+- `Features/Interaction/ScreenshotChat.swift`：截图对话模型。`ScreenshotChatHistory` 上限 24 轮；
+  `ScreenshotChatPrompt` 采用「先描述画面再回答」的两段式提示；`StageSnapshot` 用
+  `ARView.snapshot` 截图并按 720 px 宽缩放编码 PNG；`ScreenshotStore` 落沙盒只存文件名。
+- `Tests/InteractionLayerTests.swift`：12 + 4 条。捏合/张掌/握拳/点选/空手、映射表、滑动阈值、
+  缩放因子、去抖帧数，以及历史截断、提示词带入服饰与问题、截图存储往返。
+
+未接线：MediaPipe 推理后端（需 SPM 依赖 `MediaPipeTasksVision` + ARKit 帧转 MPImage）、
+手势到 `SceneManipulator` 的动作派发、截图对话的 UI 面板与多模态服务调用。
