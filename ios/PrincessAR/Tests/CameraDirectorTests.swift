@@ -60,8 +60,10 @@ final class CameraDirectorTests: XCTestCase {
         XCTAssertEqual(plan.from.position, a.position)
         let mid = director.pose(plan, progress: plan.duration / 2)
         XCTAssertEqual(simd_distance(mid.position, plan.from.position), 0, accuracy: 1e-4, "摇镜机位不能动")
-        let subject = SIMD3<Float>(0, 0, -2.0)
-        XCTAssertEqual(simd_distance(mid.lookAt, subject), simd_distance(plan.from.lookAt, subject), accuracy: 1e-3)
+        // 摇镜的守恒量是"视线长度"（机位到注视点），不是"机位到主角"：
+        // 观众看到的是画面横向扫过去，人从画面中心移到边缘，这段弧不可能同时保持到人的距离。
+        XCTAssertEqual(simd_distance(mid.lookAt, mid.position),
+                       simd_distance(plan.from.lookAt, plan.from.position), accuracy: 1e-3)
         XCTAssertNotEqual(mid.lookAt, plan.from.lookAt, "摇镜必须真的改变视线")
     }
 

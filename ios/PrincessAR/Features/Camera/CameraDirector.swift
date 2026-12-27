@@ -153,11 +153,11 @@ struct CameraDirector {
             guard end != start else { return nil }
             return CameraMovePlan(kind: kind, from: start, to: end, duration: 2.8, arcCenter: nil)
         case .panLeft:
-            return CameraMovePlan(kind: kind, from: start, to: pan(start, radians: 0.30), duration: 2.0, arcCenter: subject)
+            return CameraMovePlan(kind: kind, from: start, to: pan(start, radians: 0.30), duration: 2.0, arcCenter: start.position)
         case .panRight:
-            return CameraMovePlan(kind: kind, from: start, to: pan(start, radians: -0.30), duration: 2.0, arcCenter: subject)
+            return CameraMovePlan(kind: kind, from: start, to: pan(start, radians: -0.30), duration: 2.0, arcCenter: start.position)
         case .whipPan:
-            return CameraMovePlan(kind: kind, from: start, to: pan(start, radians: -0.55), duration: 0.55, arcCenter: subject)
+            return CameraMovePlan(kind: kind, from: start, to: pan(start, radians: -0.55), duration: 0.55, arcCenter: start.position)
         case .orbit:
             return CameraMovePlan(kind: kind, from: start, to: orbit(start, radians: -0.90), duration: 4.0, arcCenter: subject)
         case .craneUp:
@@ -211,13 +211,14 @@ struct CameraDirector {
 
     // MARK: - 工具
 
-    /// 摇：机位不动，注视点绕主角转。
+    /// 摇：机位不动，视线绕机位转（绕主角转会退化成原地不动的退化情形——中景里
+     /// 注视点正好在主角正上方，横轴偏移为零，怎么转都看不出变化）。
     private func pan(_ pose: CameraPose, radians: Float) -> CameraPose {
-        let offset = pose.lookAt - subject
+        let offset = pose.lookAt - pose.position
         let c = cos(radians)
         let s = sin(radians)
         let rotated = SIMD3<Float>(offset.x * c + offset.z * s, offset.y, -offset.x * s + offset.z * c)
-        return CameraPose(position: pose.position, lookAt: subject + rotated)
+        return CameraPose(position: pose.position, lookAt: pose.position + rotated)
     }
 
     /// 移：机位绕主角转，注视点钉在主角上。
