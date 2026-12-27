@@ -2320,3 +2320,24 @@ run `51878866866`（`93bda3c`）**全绿**，新增的 `ui-26-boarded` 第一次
    绑腿也从米白改深棕。胸前的金球改成扁平金色胸牌（球体在低模马身上会"浮"着）。
 
 新增测试 `testCabinPointIsInsideTheCarriage`：内缩距离与方向都要对。
+
+## §40 参照 PICO 空间交互的全 3D 操作层（SDK 核心）
+
+用户提出「支持 PICO SDK 的功能、实现完全的 3D 操作、借鉴空间地图」，落到 iOS 原生栈上是三件事：
+网格（sceneReconstruction）+ 世界地图（ARWorldMap 存档）+ 实体全 3D 操作（位移/偏航/等比缩放）。
+
+- `Features/Manipulation/SceneManipulator.swift`：手势折算成世界位姿，纯值类型。
+  `ManipulationLimits`（scale 0.35–2.5、y −0.15–2.40、水平半径 5.0 m）兜住所有越界输入；
+  拖动用「锚点 + 累计增量」而不是逐帧累加，避免多指抬起时位置漂移；
+  偏航归一到 (−π, π]，`transform` 给出与 RealityKit 一致的行列式矩阵。
+- `Features/Manipulation/ManipulationBinding.swift`：`applyManipulation/readManipulation/moveManipulation`
+  三个入口 + `ManipulationTarget`（公主/马匹/马车），UI 层只需拿目标枚举。
+- `Features/Manipulation/SpatialMapStore.swift`：空间地图落盘（payload + meta.json 双文件），
+  带 `currentVersion` 版本闸门，空负载与旧版本一律判无效，避免用坏存档清空场景。
+- `Core/AR/SpatialMapCapture.swift`：`ARSession.getCurrentWorldMap` → `NSKeyedArchiver` 存档、
+  `ARWorldMap` 恢复；`supportsSceneMesh` 按 LiDAR 能力决定是否给配置加 `.meshWithClassification`，
+  无 LiDAR 设备退回平面检测，不砍功能。
+- 测试 `Tests/SceneManipulationTests.swift`（8 + 2 条）：锚点拖动不漂移、半径/高度/缩放/角度夹限、
+  矩阵带位移与等比缩放、重置、贴地，以及地图存档真文件往返与版本拒绝。
+
+下一步（未接线）：`ARContainerView` 加单指拖动 / 双指扭转 / 双指捏合手势，`RootView` 加「存地图 / 读地图」入口。
