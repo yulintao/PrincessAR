@@ -70,7 +70,7 @@ final class HandGestureTests: XCTestCase {
         let r = HandGestureRecognizer()
         XCTAssertEqual(r.swipe(dx: -0.30), .swipeLeft)
         XCTAssertEqual(r.swipe(dx: 0.30), .swipeRight)
-        XCTAssertEqual(r.swipe(dx: 0.05), .none)
+        XCTAssertEqual(r.swipe(dx: 0.05), HandGesture.neutral)
     }
 
     func testScaleFactorGrowsWithOpennessWithinBounds() {

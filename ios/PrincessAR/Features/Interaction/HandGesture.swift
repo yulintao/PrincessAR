@@ -165,10 +165,15 @@ struct HandGestureRecognizer {
 
 /// 时间序列上的手势平滑：连续 N 帧一致才确认，避免抖动误触。
 struct HandGestureDebouncer {
-    var requiredFrames: Int = 3
+    var requiredFrames: Int
     private(set) var confirmed: HandGesture = .neutral
     private var candidate: HandGesture = .neutral
     private var streak: Int = 0
+
+    /// 显式初始化：`private(set)` 会把合成的成员初始化器降成 private，测试里就构造不出来。
+    init(requiredFrames: Int = 3) {
+        self.requiredFrames = max(requiredFrames, 1)
+    }
 
     mutating func feed(_ gesture: HandGesture) -> HandGesture? {
         if gesture == candidate {
