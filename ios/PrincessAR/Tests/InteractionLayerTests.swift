@@ -52,7 +52,7 @@ final class HandGestureTests: XCTestCase {
     }
 
     func testInvalidAndEmptyHandReturnsNone() {
-        XCTAssertEqual(HandGestureRecognizer().gesture(.empty), .none)
+        XCTAssertEqual(HandGestureRecognizer().gesture(.empty), HandGesture.neutral)
     }
 
     func testActionMappingCoversEveryGesture() {
@@ -63,7 +63,7 @@ final class HandGestureTests: XCTestCase {
         XCTAssertEqual(r.action(for: .point), .select)
         XCTAssertEqual(r.action(for: .swipeLeft), .previousCostume)
         XCTAssertEqual(r.action(for: .swipeRight), .nextCostume)
-        XCTAssertNil(r.action(for: .none))
+        XCTAssertNil(r.action(for: .neutral))
     }
 
     func testSwipeNeedsMeaningfulHorizontalTravel() {
@@ -86,11 +86,11 @@ final class HandGestureTests: XCTestCase {
         var d = HandGestureDebouncer(requiredFrames: 3)
         XCTAssertNil(d.feed(.grab))
         XCTAssertNil(d.feed(.grab))
-        XCTAssertEqual(d.feed(.grab), .grab)
+        XCTAssertEqual(d.feed(.grab), HandGesture.grab)
         // 已经是 grab，再喂同样的手势不该重复触发。
         XCTAssertNil(d.feed(.grab))
         d.reset()
-        XCTAssertEqual(d.confirmed, .none)
+        XCTAssertEqual(d.confirmed, HandGesture.neutral)
     }
 }
 

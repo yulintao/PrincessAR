@@ -57,7 +57,7 @@ struct HandObservation: Equatable {
 
 /// 识别出来的手势。
 enum HandGesture: String, Equatable {
-    case none
+    case neutral
     /// 拇指 + 食指捏合：抓取 / 放下当前目标。
     case pinch
     /// 五指收拢成拳：拖拽移动。
@@ -111,7 +111,7 @@ struct HandGestureRecognizer {
     }
 
     func gesture(_ hand: HandObservation) -> HandGesture {
-        guard hand.isValid else { return .none }
+        guard hand.isValid else { return .neutral }
         let pinch = distance(hand, .thumbTip, .indexTip) / palmSize(hand)
         if pinch < pinchRatio { return .pinch }
 
@@ -127,7 +127,7 @@ struct HandGestureRecognizer {
         }
         if average > openRatio { return .openPalm }
         if average < grabRatio { return .grab }
-        return .none
+        return .neutral
     }
 
     /// 张开幅度 → 缩放倍率（1.0 为中立，张开越大越大）。
@@ -146,13 +146,13 @@ struct HandGestureRecognizer {
     func swipe(dx: Float) -> HandGesture {
         if dx <= -0.22 { return .swipeLeft }
         if dx >= 0.22 { return .swipeRight }
-        return .none
+        return .neutral
     }
 
     /// 手势 → 操作映射（UI 层只认这张表）。
     func action(for gesture: HandGesture) -> HandAction? {
         switch gesture {
-        case .none: return nil
+        case .neutral: return nil
         case .pinch: return .confirm
         case .grab: return .move
         case .openPalm: return .scale
@@ -166,8 +166,8 @@ struct HandGestureRecognizer {
 /// 时间序列上的手势平滑：连续 N 帧一致才确认，避免抖动误触。
 struct HandGestureDebouncer {
     var requiredFrames: Int = 3
-    private(set) var confirmed: HandGesture = .none
-    private var candidate: HandGesture = .none
+    private(set) var confirmed: HandGesture = .neutral
+    private var candidate: HandGesture = .neutral
     private var streak: Int = 0
 
     mutating func feed(_ gesture: HandGesture) -> HandGesture? {
@@ -183,8 +183,8 @@ struct HandGestureDebouncer {
     }
 
     mutating func reset() {
-        candidate = .none
+        candidate = .neutral
         streak = 0
-        confirmed = .none
+        confirmed = .neutral
     }
 }

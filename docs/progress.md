@@ -2381,3 +2381,14 @@ run `51878866866`（`93bda3c`）**全绿**，新增的 `ui-26-boarded` 第一次
 
 未接线：`PreviewStageView` 的相机挂 `CameraDirector` 逐帧采样（CADisplayLink 或 RealityKit 更新回调），
 RootView 的"镜头"按钮换成景别轮换 + 运镜选择两段式。
+
+### §42.1 修单测红：`HandGesture.none` 与 `Optional.none` 撞名
+
+CI 的 `Unit tests` 连续两次红，日志（`r23/logs/xcodebuild-test.log`）指向
+`InteractionLayerTests.swift:86`：`argument passed to call that takes no arguments`、
+`cannot infer contextual base in reference to member 'grab'`、`type 'Equatable' has no member 'none'`。
+真因是枚举里有个 `case none`，在 `XCTAssertEqual/AssertNil` 的泛型上下文里与 `Optional.none` 撞车，
+类型推导崩掉后连 `.grab` 也推不出来——**整轮 Testing cancelled because the build failed，一条测试都没跑**。
+
+改法：`HandGesture.none → .neutral`（语义也更准：不是"没有手势"而是"中立帧"），
+并给测试里的比较补上显式类型（`HandGesture.neutral`、`HandGesture.grab`），不再依赖上下文推导。
