@@ -190,7 +190,7 @@ struct CameraDirector {
             let radius = horizontalDistance(plan.from.position, center)
             let angle = fromAngle + delta * t
             let position = SIMD3<Float>(center.x + radius * sin(angle),
-                                        mix(plan.from.position.y, plan.to.position.y, t),
+                                        mixFloat(plan.from.position.y, plan.to.position.y, t),
                                         center.z + radius * cos(angle))
             return CameraPose(position: position, lookAt: mix(plan.from.lookAt, plan.to.lookAt, t))
         }
@@ -201,10 +201,10 @@ struct CameraDirector {
         let radius = horizontalDistance(plan.from.lookAt, center)
         let angle = fromAngle + delta * t
         let lookAt = SIMD3<Float>(center.x + radius * sin(angle),
-                                  mix(plan.from.lookAt.y, plan.to.lookAt.y, t),
+                                  mixFloat(plan.from.lookAt.y, plan.to.lookAt.y, t),
                                   center.z + radius * cos(angle))
         return CameraPose(position: SIMD3<Float>(plan.from.position.x,
-                                                 mix(plan.from.position.y, plan.to.position.y, t),
+                                                 mixFloat(plan.from.position.y, plan.to.position.y, t),
                                                  plan.from.position.z),
                           lookAt: lookAt)
     }
