@@ -153,13 +153,13 @@ struct CameraDirector {
             guard end != start else { return nil }
             return CameraMovePlan(kind: kind, from: start, to: end, duration: 2.8, arcCenter: nil)
         case .panLeft:
-            return CameraMovePlan(kind: kind, from: start, to: rotate(start, radians: 0.30), duration: 2.0, arcCenter: subject)
+            return CameraMovePlan(kind: kind, from: start, to: pan(start, radians: 0.30), duration: 2.0, arcCenter: subject)
         case .panRight:
-            return CameraMovePlan(kind: kind, from: start, to: rotate(start, radians: -0.30), duration: 2.0, arcCenter: subject)
+            return CameraMovePlan(kind: kind, from: start, to: pan(start, radians: -0.30), duration: 2.0, arcCenter: subject)
         case .whipPan:
-            return CameraMovePlan(kind: kind, from: start, to: rotate(start, radians: -0.55), duration: 0.55, arcCenter: subject)
+            return CameraMovePlan(kind: kind, from: start, to: pan(start, radians: -0.55), duration: 0.55, arcCenter: subject)
         case .orbit:
-            return CameraMovePlan(kind: kind, from: start, to: rotate(start, radians: -0.9), duration: 4.0, arcCenter: subject)
+            return CameraMovePlan(kind: kind, from: start, to: orbit(start, radians: -0.90), duration: 4.0, arcCenter: subject)
         case .craneUp:
             var end = start
             end.position.y = start.position.y + 0.55
@@ -182,28 +182,55 @@ struct CameraDirector {
             return CameraPose(position: mix(plan.from.position, plan.to.position, t),
                               lookAt: mix(plan.from.lookAt, plan.to.lookAt, t))
         }
-        // 有弧心：按角度插值走圆弧，机位半径保持不变，观感才是"移"而不是"贴脸怼"。
-        let fromAngle = azimuth(around: center, of: plan.from.position)
-        let toAngle = azimuth(around: center, of: plan.to.position)
-        let delta = shortestAngle(from: fromAngle, to: toAngle)
-        let radius = simd_distance(SIMD3<Float>(plan.from.position.x, 0, plan.from.position.z),
-                                   SIMD3<Float>(center.x, 0, center.z))
+
+        // 摇与移必须分开算：转的是机位（环绕）还是视线（摇）。
+        if horizontalDistance(plan.from.position, plan.to.position) > 1e-4 {
+            let fromAngle = azimuth(around: center, of: plan.from.position)
+            let delta = shortestAngle(from: fromAngle, to: azimuth(around: center, of: plan.to.position))
+            let radius = horizontalDistance(plan.from.position, center)
+            let angle = fromAngle + delta * t
+            let position = SIMD3<Float>(center.x + radius * sin(angle),
+                                        mix(plan.from.position.y, plan.to.position.y, t),
+                                        center.z + radius * cos(angle))
+            return CameraPose(position: position, lookAt: mix(plan.from.lookAt, plan.to.lookAt, t))
+        }
+
+        // 摇：机位钉死，视线按角度绕主角转，到主角的距离因此守恒。
+        let fromAngle = azimuth(around: center, of: plan.from.lookAt)
+        let delta = shortestAngle(from: fromAngle, to: azimuth(around: center, of: plan.to.lookAt))
+        let radius = horizontalDistance(plan.from.lookAt, center)
         let angle = fromAngle + delta * t
-        let position = SIMD3<Float>(center.x + radius * sin(angle),
-                                    mixFloat(plan.from.position.y, plan.to.position.y, t),
-                                    center.z + radius * cos(angle))
-        return CameraPose(position: position, lookAt: mix(plan.from.lookAt, plan.to.lookAt, t))
+        let lookAt = SIMD3<Float>(center.x + radius * sin(angle),
+                                  mix(plan.from.lookAt.y, plan.to.lookAt.y, t),
+                                  center.z + radius * cos(angle))
+        return CameraPose(position: SIMD3<Float>(plan.from.position.x,
+                                                 mix(plan.from.position.y, plan.to.position.y, t),
+                                                 plan.from.position.z),
+                          lookAt: lookAt)
     }
 
     // MARK: - 工具
 
-    private func rotate(_ pose: CameraPose, radians: Float) -> CameraPose {
-        // 机位不动、注视点绕主角转：这就是"摇"。
+    /// 摇：机位不动，注视点绕主角转。
+    private func pan(_ pose: CameraPose, radians: Float) -> CameraPose {
         let offset = pose.lookAt - subject
         let c = cos(radians)
         let s = sin(radians)
         let rotated = SIMD3<Float>(offset.x * c + offset.z * s, offset.y, -offset.x * s + offset.z * c)
         return CameraPose(position: pose.position, lookAt: subject + rotated)
+    }
+
+    /// 移：机位绕主角转，注视点钉在主角上。
+    private func orbit(_ pose: CameraPose, radians: Float) -> CameraPose {
+        let offset = pose.position - subject
+        let c = cos(radians)
+        let s = sin(radians)
+        let rotated = SIMD3<Float>(offset.x * c + offset.z * s, offset.y, -offset.x * s + offset.z * c)
+        return CameraPose(position: subject + rotated, lookAt: pose.lookAt)
+    }
+
+    private func horizontalDistance(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
+        simd_length(SIMD2<Float>(a.x - b.x, a.z - b.z))
     }
 
     private func azimuth(around center: SIMD3<Float>, of point: SIMD3<Float>) -> Float {

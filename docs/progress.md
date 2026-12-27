@@ -2392,3 +2392,15 @@ CI 的 `Unit tests` 连续两次红，日志（`r23/logs/xcodebuild-test.log`）
 
 改法：`HandGesture.none → .neutral`（语义也更准：不是"没有手势"而是"中立帧"），
 并给测试里的比较补上显式类型（`HandGesture.neutral`、`HandGesture.grab`），不再依赖上下文推导。
+
+### §42.2 摇与环绕是两种物理动作，不能共用一条插值
+
+CI 单测抓到两条真断言失败（`testPanKeepsCameraFixed...`、`testOrbitKeepsHorizontalRadius...`）：
+摇镜和环绕都走"弧心插值"，但机位在摇镜里是钉死的，`from.position == to.position`，
+方位角差恒为 0，位移与视线全都不变——等于没有运动；而环绕本该转机位，却只转了视线，
+测试要求"横向坐标必须变化"自然失败。
+
+改法：拆成两条路径。
+- 摇 `pan(_:radians:)`：机位不动，**视线**绕主角按角度转（视线长度守恒，不会因为走弦而缩短）；
+- 环绕 `orbit(_:radians:)`：**机位**绕主角按角度转，视线钉在主角上，水平半径恒定；
+- `pose(_:progress:)` 里先判断"机位是否真的位移"，再决定转位置还是转视线。
