@@ -233,6 +233,15 @@ enum PreviewStageBuilder {
         arView.scene.addAnchor(root)
     }
 
+    /// 把导演层算出来的机位写进舞台相机：位置 + 注视点一起给，
+    /// 这样"摇"与"移"的差别（转视线 / 转机位）在画面上才是真的。
+    @MainActor
+    static func apply(_ pose: CameraPose, to arView: ARView) {
+        guard case .nonAR = arView.cameraMode else { return }
+        guard let camera = arView.scene.findEntity(named: "Preview.camera") else { return }
+        camera.position = pose.position
+        camera.look(at: pose.lookAt, from: pose.position, relativeTo: nil)
+    }
     /// 把相机推近/拉回。只看姿势和镜头，不动模型，所以切换是瞬时的。
     ///
     /// 为什么要有这个：眼睛有没有变好看，全身机位根本判不出来——1.6 m 的人在

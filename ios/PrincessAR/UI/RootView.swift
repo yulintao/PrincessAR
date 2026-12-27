@@ -280,6 +280,22 @@ public struct RootView: View {
                 .disabled(viewModel.state == .loading)
                 .accessibilityIdentifier("cameraShotButton")
 
+                // 运镜：景别只决定"看多近"，镜头语言还得靠"怎么过去"。
+                // 一个按钮轮换推/拉/摇/移/升降/甩，先有运动，画面才不是截图。
+                Button {
+                    viewModel.cycleCameraMove()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "camera.filters").font(.system(size: 11, weight: .medium))
+                        Text("运镜 · \(viewModel.cameraMoveName)")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                }
+                .disabled(viewModel.state == .loading)
+                .accessibilityIdentifier("cameraMoveButton")
                 Button {
                     showsShop = true
                 } label: {

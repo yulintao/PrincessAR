@@ -101,10 +101,46 @@ public final class PrincessARViewModel: ObservableObject {
 
     public func cycleCameraShot() {
         cameraShot = cameraShot.next
-        if let arView { PreviewStageBuilder.focus(arView, closeUp: cameraShot == .closeUp) }
+        // 景别同步给机位执行器：切到特写后，用户再点「运镜」要从特写这一档起算。
+        cameraRig?.setFraming(cameraShot == .closeUp ? .closeUp : .full)
         toast = "镜头：\(cameraShot.displayName)"
     }
 
+    // MARK: - 运镜（推 / 拉 / 摇 / 移 / 升降 / 甩）
+
+    /// 机位执行器。第一次用镜头时才建：真机 AR 的相机归 ARKit 管，不参与这里。
+    private var cameraRigStore: CameraRig?
+    var cameraRig: CameraRig? {
+        guard let arView else { return nil }
+        if let cameraRigStore { return cameraRigStore }
+        let rig = CameraRig(arView: arView)
+        cameraRigStore = rig
+        return rig
+    }
+
+    /// 上一段运镜的名字，给 HUD 的胶囊按钮当标签。
+    @Published public private(set) var cameraMoveName: String = CameraMoveKind.pushIn.displayName
+    /// 当前运镜的种类本身（HUD 只存中文名，轮换得靠它定位）。
+    private var cameraMoveKind: CameraMoveKind = .pushIn
+
+    /// 播一段运镜。景别与运镜是两件事：景别决定"看多近"，运镜决定"怎么过去"。
+    public func playCameraMove(_ kind: CameraMoveKind) {
+        cameraMoveKind = kind
+        cameraMoveName = kind.displayName
+        guard let rig = cameraRig else {
+            toast = "运镜只在预览舞台上生效"
+            return
+        }
+        let started = rig.play(kind)
+        toast = started ? "运镜：\(kind.displayName)" : "\(kind.displayName)：这一档已经到头了"
+    }
+
+    /// 按顺序轮换运镜，一个按钮走完八种镜头语法。
+    public func cycleCameraMove() {
+        let all = CameraMoveKind.allCases
+        let index = all.firstIndex(of: cameraMoveKind) ?? 0
+        playCameraMove(all[(index + 1) % all.count])
+    }
     /// 对话后端：能用 iOS 26 的设备端模型就用，否则退回确定性脚本。
     public lazy var persona: PersonaResponding = PersonaRouter.makeDefault()
     /// 让公主“出声”。设备端 TTS，不联网。
