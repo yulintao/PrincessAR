@@ -157,7 +157,10 @@ public final class PrincessARViewModel: ObservableObject {
     /// 进入舞台后开启"她"的自主行为（1 Hz）。她不是待机模型，会自己找事做。
     func startCompanionLoop() {
         wireCompanionIfNeeded()
-        companionMoodLine = CompanionMood.line(for: companion.mood)
+        guard !usesPreviewStage else { return }
+        if companionMoodLine != CompanionMood.line(for: companion.mood) {
+            companionMoodLine = CompanionMood.line(for: companion.mood)
+        }
         guard companionTimer == nil else { return }
         let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.companionTick() }
@@ -175,8 +178,10 @@ public final class PrincessARViewModel: ObservableObject {
         companion.onIntent = { [weak self] intent in
             Task { @MainActor [weak self] in self?.applyCompanionIntent(intent) }
         }
-        companion.onAct = { [weak self] act, reason in
-            Task { @MainActor [weak self] in self?.performCompanionAct(act, reason: reason) }
+        companion.onAct = { [weak self] act, reason, spontaneous in
+            Task { @MainActor [weak self] in
+                self?.performCompanionAct(act, reason: reason, spontaneous: spontaneous)
+            }
         }
     }
 
@@ -186,16 +191,20 @@ public final class PrincessARViewModel: ObservableObject {
 
     private func companionTick() {
         _ = companion.tick(at: Date().timeIntervalSinceReferenceDate, context: companionContext)
-        companionSelection = companion.selected
-        companionMoodLine = CompanionMood.line(for: companion.mood)
+        // 只在真的变了才写 @Published：每秒无脑赋值会让 SwiftUI 每秒重排一次 HUD，
+        // UI 测试等不到"应用空闲"，手感也会发涩。
+        if companionSelection != companion.selected { companionSelection = companion.selected }
+        let line = CompanionMood.line(for: companion.mood)
+        if line != companionMoodLine { companionMoodLine = line }
     }
 
     /// 每帧手部识别结果喂进来（21 点关键点 → 短语 → 意图）。
     func feedHandGesture(_ gesture: HandGesture, value: Float = 0) {
         wireCompanionIfNeeded()
         companion.hand(gesture, at: Date().timeIntervalSinceReferenceDate, value: value, context: companionContext)
-        companionSelection = companion.selected
-        companionMoodLine = CompanionMood.line(for: companion.mood)
+        if companionSelection != companion.selected { companionSelection = companion.selected }
+        let line = CompanionMood.line(for: companion.mood)
+        if line != companionMoodLine { companionMoodLine = line }
     }
 
     /// 点选舞台上的东西：摸头、打招呼、唤马车、指着她下令，全走同一条语境链路。
@@ -203,8 +212,9 @@ public final class PrincessARViewModel: ObservableObject {
         wireCompanionIfNeeded()
         let now = Date().timeIntervalSinceReferenceDate
         companion.tap(on: target, at: now, context: companionContext)
-        companionSelection = companion.selected
-        companionMoodLine = CompanionMood.line(for: companion.mood)
+        if companionSelection != companion.selected { companionSelection = companion.selected }
+        let line = CompanionMood.line(for: companion.mood)
+        if line != companionMoodLine { companionMoodLine = line }
     }
 
     /// 把高层意图落到场景上。
@@ -248,15 +258,26 @@ public final class PrincessARViewModel: ObservableObject {
     }
 
     /// 她做了一件事：能播动作就播，播不了也必须让用户看见她的反应。
-    private func performCompanionAct(_ act: CharacterAct, reason: String) {
+    private func performCompanionAct(_ act: CharacterAct, reason: String, spontaneous: Bool = false) {
+        let line = CompanionMood.line(for: companion.mood)
+        if line != companionMoodLine { companionMoodLine = line }
+
+        if spontaneous {
+            // 她自己找的事：只在真正站着、没上车、没驱车时做，且不打字幕。
+            // 走位/跳舞/入场期间绝不插手，否则会打断刚修好的那段流程。
+            guard state == .idle || state == .placed else { return }
+            guard !isPrincessWalking, !isCarriageDriving, !isPrincessBoarded else { return }
+        }
+
         if act.clip != nil, princess.entity != nil {
             _ = try? princess.playIdle()
         }
         if act.spin != 0 {
             princess.rotate(by: act.spin * 0.5)
         }
-        companionMoodLine = CompanionMood.line(for: companion.mood)
-        showToast("她\(act.displayName) · \(reason)")
+        if !spontaneous {
+            showToast("她\(act.displayName) · \(reason)")
+        }
     }
     /// 按顺序轮换运镜，一个按钮走完八种镜头语法。
     func cycleCameraMove() {

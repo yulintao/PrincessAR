@@ -210,6 +210,9 @@ struct CompanionMood {
 struct BehaviorDecision: Equatable {
     var act: CharacterAct
     var reason: String
+    /// 是她自己想做的（true），还是回应你的动作（false）。
+    /// 自主行为不能打字幕、不能打断走位，否则 UI 测试和真机手感都会被搅乱。
+    var spontaneous: Bool = true
 }
 
 /// 行为导演：决定"她现在该做什么"。纯值 + 固定种子，测试可复现。
@@ -279,7 +282,7 @@ struct BehaviorDirector {
         if let act = pendingReaction, isOffCooldown(act, at: time) {
             pendingReaction = nil
             mark(act, at: time)
-            return BehaviorDecision(act: act, reason: "回应你刚才的动作")
+            return BehaviorDecision(act: act, reason: "回应你刚才的动作", spontaneous: false)
         }
 
         // 2) 还没到自主表演的时间点。
@@ -304,7 +307,7 @@ struct BehaviorDirector {
         // 下次的间隔带 ±30% 抖动，别像节拍器。
         let jitter = 0.7 + TimeInterval(nextRandomUnit()) * 0.6
         nextIdleAt = time + idleInterval * jitter
-        return BehaviorDecision(act: picked, reason: mood.affinity > 0.6 ? "关系已经很熟了" : "自己找点事做")
+        return BehaviorDecision(act: picked, reason: mood.affinity > 0.6 ? "关系已经很熟了" : "自己找点事做", spontaneous: true)
     }
 
     // MARK: - 内部

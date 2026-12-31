@@ -30,7 +30,7 @@ final class InteractionCoordinator {
     /// 意图出口：ViewModel 在这里执行真正的场景动作。
     var onIntent: ((StageIntent) -> Void)?
     /// 自主行为的出口：ViewModel 在这里播动作 / 更新提示。
-    var onAct: ((CharacterAct, String) -> Void)?
+    var onAct: ((CharacterAct, String, Bool) -> Void)?
 
     init() {
         director.reset(at: 0)
@@ -70,7 +70,7 @@ final class InteractionCoordinator {
         guard let decision = director.tick(mood: mood, context: context, at: time) else { return nil }
         mood.affinity += decision.act.affinityDelta
         mood = mood.clamped()
-        onAct?(decision.act, decision.reason)
+        onAct?(decision.act, decision.reason, decision.spontaneous)
         return decision.act
     }
 
