@@ -151,7 +151,7 @@ public final class PrincessARViewModel: ObservableObject {
     /// 她此刻的心情描述，可显示在 HUD 上。
     @Published public private(set) var companionMoodLine: String = ""
     /// 手势层当前选中的目标（公主 / 白马 / 马车）。
-    @Published public private(set) var companionSelection: StageTarget?
+    @Published private(set) var companionSelection: StageTarget?
     private var companionTimer: Timer?
 
     /// 进入舞台后开启"她"的自主行为（1 Hz）。她不是待机模型，会自己找事做。
@@ -199,7 +199,7 @@ public final class PrincessARViewModel: ObservableObject {
     }
 
     /// 点选舞台上的东西：摸头、打招呼、唤马车、指着她下令，全走同一条语境链路。
-    public func tapStage(_ target: StageTarget) {
+    func tapStage(_ target: StageTarget) {
         wireCompanionIfNeeded()
         let now = Date().timeIntervalSinceReferenceDate
         companion.tap(on: target, at: now, context: companionContext)
