@@ -1348,14 +1348,14 @@ public final class PrincessARViewModel: ObservableObject {
     public func driveCarriageForward(metres: Float = 0.24) {
         guard canDriveCarriage else { return }
         // 镜头：拉远交代"车马要走" → 摇向车头 → 升起看整条车道 → 切回她收尾。
-        // 主体点跟着车往前挪半程，车走远了也不会掉出画面。
-        let focus = princessHomePosition + parked.offset
-            + carriage.geometry.forwardVector * (metres * 0.5)
-        playChoreography(.drive, focus: focus)
         let parked = CarriageMotion.pose(phase: .princessArrived, progress: 1,
                                          geometry: carriage.geometry)
         driveStartOffset = parked.offset
         driveStartSpin = parked.wheelSpin
+        // 主体点跟着车往前挪半程，车走远了也不会掉出画面。
+        let driveFocus = princessHomePosition + parked.offset
+            + carriage.geometry.forwardVector * (metres * 0.5)
+        playChoreography(.drive, focus: driveFocus)
         driveMetres = metres
         driveElapsed = 0
         isCarriageDriving = true
