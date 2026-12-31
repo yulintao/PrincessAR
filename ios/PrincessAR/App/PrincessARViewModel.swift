@@ -139,9 +139,9 @@ public final class PrincessARViewModel: ObservableObject {
     ///
     /// 为什么不给提示：真机 AR 的相机归 ARKit 管，本来就不该被脚本搬动；
     /// 每次入场都弹一句"运镜不可用"只会变成噪音。预览舞台上则自动成片。
-    func playChoreography(_ beat: CameraBeat) {
+    func playChoreography(_ beat: CameraBeat, focus: SIMD3<Float>? = nil) {
         guard let rig = cameraRig else { return }
-        rig.playSequence(CameraChoreography.shots(for: beat))
+        rig.playSequence(CameraChoreography.shots(for: beat, focus: focus))
     }
     /// 按顺序轮换运镜，一个按钮走完八种镜头语法。
     func cycleCameraMove() {
@@ -1264,7 +1264,7 @@ public final class PrincessARViewModel: ObservableObject {
         walkElapsed = 0
         isPrincessWalking = true
         // 镜头：先环绕给"她与车门"的关系，再中景跟她的步子，最后退成全景看整车。
-        playChoreography(.board)
+        playChoreography(.board, focus: walkInside)
         stageMark("board:begin")
         // 立刻切成 walk：idle 是叉腰站姿，拿它平移就是"滑步"。
         _ = try? princess.playWalk()
@@ -1347,8 +1347,11 @@ public final class PrincessARViewModel: ObservableObject {
 
     public func driveCarriageForward(metres: Float = 0.24) {
         guard canDriveCarriage else { return }
-        // 镜头：拉远交代"车马要走" → 摇向车头 → 升起看整条车道。
-        playChoreography(.drive)
+        // 镜头：拉远交代"车马要走" → 摇向车头 → 升起看整条车道 → 切回她收尾。
+        // 主体点跟着车往前挪半程，车走远了也不会掉出画面。
+        let focus = princessHomePosition + parked.offset
+            + carriage.geometry.forwardVector * (metres * 0.5)
+        playChoreography(.drive, focus: focus)
         let parked = CarriageMotion.pose(phase: .princessArrived, progress: 1,
                                          geometry: carriage.geometry)
         driveStartOffset = parked.offset

@@ -17,6 +17,7 @@
 import Foundation
 import QuartzCore
 import RealityKit
+import simd
 
 @MainActor
 final class CameraRig {
@@ -27,6 +28,10 @@ final class CameraRig {
     private var playback: CameraPlayback?
     private var link: CADisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
+    /// 最近一次写进舞台的机位。跟移要从"现在在哪"起算。
+    private var lastPose: CameraPose?
+    /// 出场时的主体点，场次播完要还原，否则下一次手动运镜会对着马车拍。
+    private let homeSubject: SIMD3<Float>
 
     /// 正在走的镜头谱；为空表示没有场次在拍。
     private var sequence: CameraSequence?
@@ -44,6 +49,7 @@ final class CameraRig {
     init(arView: ARView, director: CameraDirector = CameraDirector(subject: PreviewStageLayout.princessPosition)) {
         self.arView = arView
         self.director = director
+        self.homeSubject = director.subject
     }
 
     // MARK: - 景别
@@ -84,6 +90,16 @@ final class CameraRig {
     private func startCurrentShot() {
         guard let shot = sequence?.current else {
             finishSequence()
+            return
+        }
+        // 这一镜要求重锚主体点：先跟着人走（跟），再按新景别重新构图。
+        // 不这么做，公主走到车边就会飘到画面右缘、马车被裁掉——ui-26 那一帧就是这样。
+        if let focus = shot.focus, simd_distance(focus, director.subject) > 0.02 {
+            let from = lastPose ?? director.pose(for: framing)
+            let plan = director.followPlan(to: focus, from: from)
+            director.subject = focus
+            pendingHold = shot.hold
+            startPlayback(plan)
             return
         }
         applyFraming(shot.framing)
@@ -133,6 +149,8 @@ final class CameraRig {
 
     private func finishSequence() {
         let done = completion
+        // 主体点还原：场次结束后机位停在原地没问题，但下一次运镜要重新对着人。
+        director.subject = homeSubject
         sequence = nil
         completion = nil
         pendingHold = 0
@@ -180,6 +198,7 @@ final class CameraRig {
     // MARK: - 写入舞台
 
     private func apply(_ pose: CameraPose) {
+        lastPose = pose
         guard let arView else { return }
         PreviewStageBuilder.apply(pose, to: arView)
     }

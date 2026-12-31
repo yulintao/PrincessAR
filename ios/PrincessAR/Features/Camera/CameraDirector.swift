@@ -55,6 +55,12 @@ enum CameraMoveKind: String, CaseIterable {
     case craneUp     // 升降：抬升，从人到场景
     case craneDown   // 升降：下压，从场景回到人
     case whipPan     // 甩：快速横摇后急停，用于切换段落
+    case follow      // 跟：整台机位平移到新的主体点，人走机位也走
+
+    /// 手动轮换里不出现「跟」：它需要目标点，由镜头谱按主体位置生成。
+    static var allCases: [CameraMoveKind] {
+        [.pushIn, .pullOut, .panLeft, .panRight, .orbit, .craneUp, .craneDown, .whipPan]
+    }
 
     var displayName: String {
         switch self {
@@ -66,6 +72,7 @@ enum CameraMoveKind: String, CaseIterable {
         case .craneUp: return "升起"
         case .craneDown: return "下压"
         case .whipPan: return "甩镜"
+        case .follow: return "跟移"
         }
     }
 }
@@ -170,7 +177,19 @@ struct CameraDirector {
             end.position.y = max(start.position.y - 0.55, 0.35)
             end.lookAt.y = max(start.lookAt.y - 0.20, 0.30)
             return CameraMovePlan(kind: kind, from: start, to: end, duration: 3.0, arcCenter: nil)
+        case .follow:
+            // 跟没有"从某个景别推出去"的含义：它需要目标点，见 `followPlan(to:from:)`。
+            return nil
         }
+    }
+
+    /// 「跟」：整台机位平移到新的主体点，机位与视线的相对关系保持不变。
+    /// 人走到马车边、马车再往前跑，都是这个动作——不跟，人就会飘到画面边缘。
+    func followPlan(to target: SIMD3<Float>, from current: CameraPose,
+                    duration: TimeInterval = 1.4) -> CameraMovePlan {
+        let delta = target - subject
+        let end = CameraPose(position: current.position + delta, lookAt: current.lookAt + delta)
+        return CameraMovePlan(kind: .follow, from: current, to: end, duration: duration, arcCenter: nil)
     }
 
     /// 采样：progress 0…1，超出范围夹住。

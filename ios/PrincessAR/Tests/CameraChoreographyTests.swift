@@ -85,6 +85,37 @@ final class CameraChoreographyTests: XCTestCase {
         XCTAssertNil(seq.current)
     }
 
+    /// 「跟」= 整台机位平移，机位与视线的相对关系守恒。
+    /// 人走到车边、马车往前跑都靠它；不跟就会飘出画面（ui-26 实测）。
+    func testFollowTranslatesTheWholeCameraUnit() {
+        let director = CameraDirector(subject: SIMD3<Float>(0, 0, -2.0))
+        let start = director.pose(for: .full)
+        let target = SIMD3<Float>(0.92, 0, -2.10)
+        let plan = director.followPlan(to: target, from: start)
+        XCTAssertEqual(plan.kind, .follow)
+        XCTAssertGreaterThan(plan.duration, 0.2)
+
+        let mid = director.pose(plan, progress: plan.duration)
+        let delta = target - director.subject
+        XCTAssertEqual(mid.position.x - start.position.x, delta.x, accuracy: 1e-4)
+        XCTAssertEqual(mid.position.z - start.position.z, delta.z, accuracy: 1e-4)
+        XCTAssertEqual(mid.lookAt.x - start.lookAt.x, delta.x, accuracy: 1e-4,
+                       "视线要跟着机位一起平移，构图关系才不变")
+    }
+
+    func testFollowIsNotOfferedInTheManualCycle() {
+        XCTAssertFalse(CameraMoveKind.allCases.contains(.follow), "跟需要目标点，只能由镜头谱生成")
+        XCTAssertEqual(CameraMoveKind.follow.displayName, "跟移")
+    }
+
+    /// 上车/驱车两段必须带重锚点，否则机位还钉在原点、人被挤到画面边缘。
+    func testBoardAndDriveSequencesReanchorToTheSubject() {
+        let focus = SIMD3<Float>(0.9, 0, -2.1)
+        XCTAssertTrue(CameraChoreography.shots(for: .board, focus: focus).contains { $0.focus == focus })
+        XCTAssertTrue(CameraChoreography.shots(for: .drive, focus: focus).contains { $0.focus == focus })
+        XCTAssertFalse(CameraChoreography.shots(for: .entrance).contains { $0.focus != nil },
+                       "入场时人还在原点，不需要重锚")
+    }
     /// 上车落点必须在车门外侧：车厢是实心几何体，往里塞就会被箱壁切掉半身。
     func testBoardedPointStaysOutsideTheDoor() {
         let door = SIMD3<Float>(0.26, 0.30, -1.05)

@@ -39,11 +39,17 @@ struct ShotSetup: Equatable {
     var move: CameraMoveKind?
     /// 运镜播完后的停留秒数。0 表示立刻切下一镜（硬切，用于节奏快的段落）。
     var hold: TimeInterval
+    /// 这一镜把机位重锚到哪（新的"主体点"）。
+    /// 公主走到车边之后，机位还钉在原点，她就会被挤到画面边缘、马车被右缘裁掉——
+    /// 补上「跟」的唯一办法就是让主体点跟着她走。
+    var focus: SIMD3<Float>?
 
-    init(_ framing: CameraFraming, _ move: CameraMoveKind? = nil, hold: TimeInterval = 0.6) {
+    init(_ framing: CameraFraming, _ move: CameraMoveKind? = nil,
+         hold: TimeInterval = 0.6, focus: SIMD3<Float>? = nil) {
         self.framing = framing
         self.move = move
         self.hold = max(0, hold)
+        self.focus = focus
     }
 }
 
@@ -73,7 +79,7 @@ enum CameraChoreography {
     /// 2. **动要有目的**——摇镜是"去找"（找马车来路、找车头方向），环绕是"给关系"
     ///    （人与车门、裙摆与地台），升降是"换视角"而不是为了炫技；
     /// 3. **收在人的脸上**——每段收尾落到中景或近景，情绪才有着落点。
-    static func shots(for beat: CameraBeat) -> [ShotSetup] {
+    static func shots(for beat: CameraBeat, focus: SIMD3<Float>? = nil) -> [ShotSetup] {
         switch beat {
         case .entrance:
             // 远景起幅 → 摇向左（车从左后方来）→ 推成中景落在她身上。
@@ -87,17 +93,17 @@ enum CameraChoreography {
             // 环绕给"她与车门"的关系 → 中景跟她的步子 → 退成全景看整车。
             return [
                 ShotSetup(.full, .orbit, hold: 0.3),
-                ShotSetup(.medium, nil, hold: 1.4),
-                ShotSetup(.medium, .pullOut, hold: 0.5)
+                ShotSetup(.medium, nil, hold: 1.4, focus: focus),
+                ShotSetup(.medium, .pullOut, hold: 0.5, focus: focus)
             ]
         case .drive:
             // 拉远交代"车马要走" → 摇向车头方向 → 升起看整条车道 → 切回她身上收尾。
             // 最后一镜是刻意的：车走了，人留在原地，情绪才落在她脸上而不是空景上。
             return [
                 ShotSetup(.full, .pullOut, hold: 0.3),
-                ShotSetup(.wide, .panRight, hold: 0.7),
-                ShotSetup(.wide, .craneUp, hold: 1.0),
-                ShotSetup(.medium, nil, hold: 0.8)
+                ShotSetup(.wide, .panRight, hold: 0.7, focus: focus),
+                ShotSetup(.wide, .craneUp, hold: 1.0, focus: focus),
+                ShotSetup(.medium, nil, hold: 0.8, focus: focus)
             ]
         case .dance:
             // 环绕看裙摆与地台 → 升到中景换视角 → 推成近景收在表情上。
