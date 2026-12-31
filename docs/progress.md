@@ -2468,3 +2468,52 @@ CI 第二条真断言失败暴露了物理错误：中景的注视点正好在�
 场次播完 `CameraRig` 把主体点还原到出场位置，下一次手动运镜才会重新对着人。
 
 新增 3 条单测：跟移的整体平移守恒、跟移不进手动轮换、上车/驱车必须带重锚点。
+
+## §45 复杂交互层：手势短语 × 语境路由 × 关系情绪 × 自主行为
+
+用户诉求：**"上架后功能要丰富；人物手势动作更完善，不是简简单单一个指令，要有复杂的交互逻辑。"**
+之前的交互是"一帧手势 → 一个动作"的直译，等于遥控器。这一节把它改成有记忆、有语境、有性格的交互。
+
+### 45.1 手势短语（PhraseRecognizer.swift）
+同一帧 `pinch` 在四种语义里长得一模一样，只有时间能区分：
+
+| 短语 | 判据 | 语义 |
+| --- | --- | --- |
+| tap | 捏合 ≤ 0.30 s 松开 | 点选 / 摸头 |
+| doubleTap | 两次 tap 间隔 ≤ 0.30 s | 打招呼 |
+| hold | 捏住 ≥ 0.45 s（只发一次 began） | 亲昵 / 拉起菜单 |
+| drag | 握拳稳住 0.12 s 后进入，带 dx | 拖动马车 |
+| spread | 五指张开，带倍率 | 缩放 |
+| aim | 只伸食指 | 射线指向 |
+
+捏合落在 0.30–0.45 s 的灰区按单击收尾——宁可"点到了"，不能让用户觉得"点了没反应"。
+
+### 45.2 语境路由（InteractionRouter.swift）
+意图 = 手势 × 目标 × 场景状态，而不是手势单打一：
+- 直接捏 → `pet`（摸头，只改关系值，不搬人）；先**指**着她再捏（0.55 s 记忆窗口内）→ `command`（下令走过去/上车）；
+- 点马车 → `summonCarriage`；捏住马车 0.45 s → 唤起；
+- 抓着马车拖 → `moveCarriage(dx)`；抓公主拖只做选中，绝不把她拖走；
+- 双击公主 → `greet`；五指张开 → `resize`。
+
+`IntentGate` 再做两道闸：**状态合法性**（入场只允许打招呼；跳舞只允许亲昵/打招呼，不允许搬场景）＋**离散意图 0.35 s 冷却**（拖动/缩放是连续动作，不冷却，否则手感发涩）。
+
+### 45.3 关系与情绪（CompanionMood）
+`affinity / energy / patience` 三个 0–1 的量，被摸头、被打招呼、一起上车、被冷落、被指挥分别改动，随时间自然回落。产物是 `line(for:)` 一句话和 `toneTag(_:)`（亲密/生疏/闹脾气/疲倦），后者可以直接喂给 §4.7 的 AI 人设，让对话语气跟着关系走。
+
+### 45.4 自主行为（BehaviorDirector）
+动作库 10 个：问安 / 行礼 / 转圈 / 挥手 / 招手 / 点头 / 害羞 / 得意 / 张望 / 静立，每个带时长、优先级、关系增量、转圈弧度。挑选方式是**权重表**：
+- 关系越好越爱表现（twirl/proud 权重↑）；精力低只想歇着（settle↑）；耐心低会招手（beckon↑）；
+- 被冷落超过 40 s 额外给 beckon 加 2.6；
+- 站在马车上/入场中禁掉 twirl 和挥手，避免穿模；
+- 情绪事件（摸头→害羞、打招呼→行礼）走"待播回应"，下一拍立刻执行，不等自主间隔；
+- 自主间隔 12 s 带 ±30% 抖动，用固定种子 LCG，测试可复现。
+
+### 45.5 接线（InteractionCoordinator + ViewModel）
+`InteractionCoordinator`（@MainActor）把上面四层串成 `hand / tap / tick` 三个入口，输出 `StageIntent` 与 `CharacterAct`。ViewModel 侧：
+- `companion` 属性 + `startCompanionLoop()/stopCompanionLoop()`（1 Hz，RootView 的 onAppear/onDisappear 挂载）；
+- `tapStage(_:)` 供触屏路径调用，`feedHandGesture(_:value:)` 供 MediaPipe/Vision 后端每帧喂入（后端接好后只差这一行）；
+- `applyCompanionIntent` 把意图落到 `boardCarriage / driveCarriageForward / cycleCostume / princess.scale` 等既有能力上；
+- `performCompanionAct` 让她的反应**可见**（toast + 转圈 + 空闲动作），并刷新 `companionMoodLine`。
+
+### 45.6 测试
+`Tests/CompanionInteractionTests.swift` 共 22 条：短语时序 5 条（单击/双击/长按只发一次/握拳防抖/指向）、路由 6 条（摸头、唤马车、指+捏下令、记忆过期、只拖马车、双击行礼）、闸门 3 条（跳舞只剩亲昵、入场只许打招呼、冷却只作用于离散意图）、情绪 4 条（亲密/冷落、夹紧 0–1、冷落计时、语气标签）、行为 4 条（时长/优先级/转圈、摸头回应、自主间隔、低耐心招手、上车禁转圈）。

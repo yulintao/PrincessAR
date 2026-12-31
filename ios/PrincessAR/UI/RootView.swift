@@ -90,7 +90,9 @@ public struct RootView: View {
         .sheet(isPresented: $showsChat) {
             ChatPanelView(viewModel: viewModel, isPresented: $showsChat)
         }
-        // 兜底：不管 sheet 里的 Button 有没有顺手 dismiss，只要选中项变了就收回去。
+        // 上场就开始"她"的自主行为循环（1 Hz）：会自己张望、招手、转圈。
+        .onAppear { viewModel.startCompanionLoop() }
+        .onDisappear { viewModel.stopCompanionLoop() }        // 兜底：不管 sheet 里的 Button 有没有顺手 dismiss，只要选中项变了就收回去。
         // 之前 UI 测试拍到"选了舞蹈、清单还在"，就是这里缺一条硬保证。
         .onChange(of: viewModel.selectedDanceID) { _, _ in
             showsDancePicker = false

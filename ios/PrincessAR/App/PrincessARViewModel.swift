@@ -143,6 +143,121 @@ public final class PrincessARViewModel: ObservableObject {
         guard let rig = cameraRig else { return }
         rig.playSequence(CameraChoreography.shots(for: beat, focus: focus))
     }
+    // MARK: - 复杂交互：手势短语 / 语境路由 / 关系情绪（§45）
+
+    /// 手势 → 意图 → 情绪 → 行为的调度器。手势后端（MediaPipe / Vision）接好后
+    /// 只要把每帧识别结果喂给 `feedHandGesture`，整条链就通了。
+    let companion = InteractionCoordinator()
+    /// 她此刻的心情描述，可显示在 HUD 上。
+    @Published public private(set) var companionMoodLine: String = ""
+    /// 手势层当前选中的目标（公主 / 白马 / 马车）。
+    @Published public private(set) var companionSelection: StageTarget?
+    private var companionTimer: Timer?
+
+    /// 进入舞台后开启"她"的自主行为（1 Hz）。她不是待机模型，会自己找事做。
+    func startCompanionLoop() {
+        wireCompanionIfNeeded()
+        companionMoodLine = CompanionMood.line(for: companion.mood)
+        guard companionTimer == nil else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.companionTick() }
+        }
+        timer.tolerance = 0.2
+        companionTimer = timer
+    }
+
+    func stopCompanionLoop() {
+        companionTimer?.invalidate()
+        companionTimer = nil
+    }
+
+    private func wireCompanionIfNeeded() {
+        companion.onIntent = { [weak self] intent in
+            Task { @MainActor [weak self] in self?.applyCompanionIntent(intent) }
+        }
+        companion.onAct = { [weak self] act, reason in
+            Task { @MainActor [weak self] in self?.performCompanionAct(act, reason: reason) }
+        }
+    }
+
+    private var companionContext: StageContext {
+        StageContext(state: state, aiming: nil, selected: companion.selected, isBoarding: isPrincessBoarded)
+    }
+
+    private func companionTick() {
+        _ = companion.tick(at: Date().timeIntervalSinceReferenceDate, context: companionContext)
+        companionSelection = companion.selected
+        companionMoodLine = CompanionMood.line(for: companion.mood)
+    }
+
+    /// 每帧手部识别结果喂进来（21 点关键点 → 短语 → 意图）。
+    func feedHandGesture(_ gesture: HandGesture, value: Float = 0) {
+        wireCompanionIfNeeded()
+        companion.hand(gesture, at: Date().timeIntervalSinceReferenceDate, value: value, context: companionContext)
+        companionSelection = companion.selected
+        companionMoodLine = CompanionMood.line(for: companion.mood)
+    }
+
+    /// 点选舞台上的东西：摸头、打招呼、唤马车、指着她下令，全走同一条语境链路。
+    public func tapStage(_ target: StageTarget) {
+        wireCompanionIfNeeded()
+        let now = Date().timeIntervalSinceReferenceDate
+        companion.tap(on: target, at: now, context: companionContext)
+        companionSelection = companion.selected
+        companionMoodLine = CompanionMood.line(for: companion.mood)
+    }
+
+    /// 把高层意图落到场景上。
+    private func applyCompanionIntent(_ intent: StageIntent) {
+        switch intent {
+        case let .select(target):
+            companionSelection = target
+            showToast("选中：\(target.displayName)")
+        case let .command(target):
+            switch target {
+            case .carriage:
+                if canBoardCarriage {
+                    boardCarriage()
+                    showToast("她朝马车走去")
+                } else {
+                    showToast("马车还没停稳，先等它入场")
+                }
+            case .princess:
+                performCompanionAct(.nod, reason: "听见你的指令")
+            case .horse:
+                showToast("白马打了个响鼻")
+            case .ground:
+                showToast("她等你在空中指个方向")
+            }
+        case let .pet(target):
+            showToast("你摸了摸\(target.displayName)的头")
+        case .greet:
+            performCompanionAct(.curtsy, reason: "回你的礼")
+        case .summonCarriage:
+            performCompanionAct(.beckon, reason: "唤马车过来")
+        case let .moveCarriage(dx):
+            if canDriveCarriage {
+                let metres = max(-0.35, min(0.35, dx * 0.6))
+                driveCarriageForward(metres: metres)
+            }
+        case let .resize(factor):
+            princess.scale(to: max(0.6, min(1.6, factor)))
+        case .nextCostume, .previousCostume:
+            cycleCostume()
+        }
+    }
+
+    /// 她做了一件事：能播动作就播，播不了也必须让用户看见她的反应。
+    private func performCompanionAct(_ act: CharacterAct, reason: String) {
+        if act.clip != nil, princess.entity != nil {
+            _ = try? princess.playIdle()
+        }
+        if act.spin != 0 {
+            princess.rotate(by: act.spin * 0.5)
+        }
+        companionMoodLine = CompanionMood.line(for: companion.mood)
+        showToast("她\(act.displayName) · \(reason)")
+    }
     /// 按顺序轮换运镜，一个按钮走完八种镜头语法。
     func cycleCameraMove() {
         let all = CameraMoveKind.allCases
