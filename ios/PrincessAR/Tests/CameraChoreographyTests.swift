@@ -59,7 +59,7 @@ final class CameraChoreographyTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(shot.hold, 0)
             }
         }
-        XCTAssertEqual(CameraShot(.full, hold: -3).hold, 0, "负停留要夹到 0")
+        XCTAssertEqual(ShotSetup(.full, hold: -3).hold, 0, "负停留要夹到 0")
     }
 
     func testTotalDurationAddsMovesAndHolds() {

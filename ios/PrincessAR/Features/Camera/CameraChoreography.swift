@@ -33,7 +33,7 @@ enum CameraBeat: String, CaseIterable {
 }
 
 /// 一个镜头：景别 + 运镜 + 停留。
-struct CameraShot: Equatable {
+struct ShotSetup: Equatable {
     var framing: CameraFraming
     /// 从这一档景别出发的运镜；nil 表示"这一镜就是静止的定场"。
     var move: CameraMoveKind?
@@ -49,14 +49,14 @@ struct CameraShot: Equatable {
 
 /// 一条镜头序列的回放状态。推进与结束判断都在这里，测试不用碰 UI。
 struct CameraSequence {
-    var shots: [CameraShot]
+    var shots: [ShotSetup]
     private(set) var index: Int = 0
 
-    init(_ shots: [CameraShot]) {
+    init(_ shots: [ShotSetup]) {
         self.shots = shots
     }
 
-    var current: CameraShot? { shots.indices.contains(index) ? shots[index] : nil }
+    var current: ShotSetup? { shots.indices.contains(index) ? shots[index] : nil }
     var isFinished: Bool { index >= shots.count }
     /// 还有几镜没拍（含当前这一镜）。
     var remaining: Int { max(0, shots.count - index) }
@@ -73,38 +73,38 @@ enum CameraChoreography {
     /// 2. **动要有目的**——摇镜是"去找"（找马车来路、找车头方向），环绕是"给关系"
     ///    （人与车门、裙摆与地台），升降是"换视角"而不是为了炫技；
     /// 3. **收在人的脸上**——每段收尾落到中景或近景，情绪才有着落点。
-    static func shots(for beat: CameraBeat) -> [CameraShot] {
+    static func shots(for beat: CameraBeat) -> [ShotSetup] {
         switch beat {
         case .entrance:
             // 远景起幅 → 摇向左（车从左后方来）→ 推成中景落在她身上。
             return [
-                CameraShot(.wide, .panLeft, hold: 0.5),
-                CameraShot(.wide, .pushIn, hold: 0.4),
-                CameraShot(.full, .orbit, hold: 0.6),
-                CameraShot(.medium, nil, hold: 1.0)
+                ShotSetup(.wide, .panLeft, hold: 0.5),
+                ShotSetup(.wide, .pushIn, hold: 0.4),
+                ShotSetup(.full, .orbit, hold: 0.6),
+                ShotSetup(.medium, nil, hold: 1.0)
             ]
         case .board:
             // 环绕给"她与车门"的关系 → 中景跟她的步子 → 退成全景看整车。
             return [
-                CameraShot(.full, .orbit, hold: 0.3),
-                CameraShot(.medium, nil, hold: 1.4),
-                CameraShot(.medium, .pullOut, hold: 0.5)
+                ShotSetup(.full, .orbit, hold: 0.3),
+                ShotSetup(.medium, nil, hold: 1.4),
+                ShotSetup(.medium, .pullOut, hold: 0.5)
             ]
         case .drive:
             // 拉远交代"车马要走" → 摇向车头方向 → 升起看整条车道 → 切回她身上收尾。
             // 最后一镜是刻意的：车走了，人留在原地，情绪才落在她脸上而不是空景上。
             return [
-                CameraShot(.full, .pullOut, hold: 0.3),
-                CameraShot(.wide, .panRight, hold: 0.7),
-                CameraShot(.wide, .craneUp, hold: 1.0),
-                CameraShot(.medium, nil, hold: 0.8)
+                ShotSetup(.full, .pullOut, hold: 0.3),
+                ShotSetup(.wide, .panRight, hold: 0.7),
+                ShotSetup(.wide, .craneUp, hold: 1.0),
+                ShotSetup(.medium, nil, hold: 0.8)
             ]
         case .dance:
             // 环绕看裙摆与地台 → 升到中景换视角 → 推成近景收在表情上。
             return [
-                CameraShot(.full, .orbit, hold: 0.2),
-                CameraShot(.medium, .craneUp, hold: 0.3),
-                CameraShot(.closeUp, .pushIn, hold: 0.8)
+                ShotSetup(.full, .orbit, hold: 0.2),
+                ShotSetup(.medium, .craneUp, hold: 0.3),
+                ShotSetup(.closeUp, .pushIn, hold: 0.8)
             ]
         }
     }
@@ -117,7 +117,7 @@ enum CameraChoreography {
     }
 
     /// 这一镜的运镜时长；没有运镜或这一档到头了就是 0。
-    static func planDuration(_ shot: CameraShot,
+    static func planDuration(_ shot: ShotSetup,
                              director: CameraDirector = CameraDirector()) -> TimeInterval? {
         guard let move = shot.move, let plan = director.plan(move, from: shot.framing) else { return nil }
         return plan.duration

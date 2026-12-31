@@ -73,7 +73,7 @@ final class CameraRig {
     // MARK: - 场次镜头谱
 
     /// 按镜头谱自动走完一整段戏。会打断上一段（用户点了新按钮就该立刻转场）。
-    func playSequence(_ shots: [CameraShot], onFinish: (() -> Void)? = nil) {
+    func playSequence(_ shots: [ShotSetup], onFinish: (() -> Void)? = nil) {
         stop()
         guard !shots.isEmpty else { onFinish?(); return }
         sequence = CameraSequence(shots)
