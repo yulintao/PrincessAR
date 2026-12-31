@@ -171,6 +171,8 @@ jobs:
       # 这里再把 xcresult 里的 attachment 导出来当 artifact。
       - name: UI test — tap the fallback UI and capture the result
         if: always()
+        # 这一步曾经在 runner 上卡住 20+ 分钟没人收：加步级超时，卡住就红，别拖着整轮。
+        timeout-minutes: 30
         run: |
           set -o pipefail
           rm -rf ui.xcresult screenshots-ui
@@ -184,6 +186,9 @@ jobs:
             -only-testing:PrincessAR-UITests \
             -resultBundlePath ui.xcresult \
             -retry-tests-on-failure \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 180 \
+            -maximum-test-execution-time-allowance 420 \
             -test-repetition-relaunch-enabled YES \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee xcodebuild-uitest.log || true
           xcrun xcresulttool export attachments --path ui.xcresult --output-path screenshots-ui || true
