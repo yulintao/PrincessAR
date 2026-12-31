@@ -135,6 +135,14 @@ public final class PrincessARViewModel: ObservableObject {
         toast = started ? "运镜：\(kind.displayName)" : "\(kind.displayName)：这一档已经到头了"
     }
 
+    /// 场次镜头谱：入场 / 上车 / 驱车 / 跳舞各有一串镜头，由导演层自动走完。
+    ///
+    /// 为什么不给提示：真机 AR 的相机归 ARKit 管，本来就不该被脚本搬动；
+    /// 每次入场都弹一句"运镜不可用"只会变成噪音。预览舞台上则自动成片。
+    func playChoreography(_ beat: CameraBeat) {
+        guard let rig = cameraRig else { return }
+        rig.playSequence(CameraChoreography.shots(for: beat))
+    }
     /// 按顺序轮换运镜，一个按钮走完八种镜头语法。
     func cycleCameraMove() {
         let all = CameraMoveKind.allCases
@@ -1040,6 +1048,8 @@ public final class PrincessARViewModel: ObservableObject {
         switch stateMachine.state {
         case .idle:
             guard let dance = dances.first(where: { $0.id == selectedDanceID }) else { return }
+            // 镜头：环绕看裙摆 → 升到中景换视角 → 推成近景收在表情上。
+            playChoreography(.dance)
             // 先试选中的那支舞，再试 catalogue 里其它舞，全都不行就走"即兴摆动"。
             // **绝不能 fail**：真机上模型包里没有舞蹈 clip，fail 会立刻弹出"AR 暂时不可用"，
             // 看起来就是"一点跳舞就崩"。这是用户真机反馈的第一条。
@@ -1151,6 +1161,8 @@ public final class PrincessARViewModel: ObservableObject {
     /// 资源缺失时明确报错并回落到 .idle，而不是"点了没反应"。
     public func startEntrance() {
         guard canStartEntrance, let princessEntity = princess.entity else { return }
+        // 镜头：远景起幅 → 摇向来路 → 推成中景。先交代空间，观众才知道车从哪来。
+        playChoreography(.entrance)
 
         if !isCarriageLoaded {
             do {
@@ -1241,15 +1253,18 @@ public final class PrincessARViewModel: ObservableObject {
         walkEnd = PrincessBoarding.standPoint(door: door.position(relativeTo: nil),
                                               carCenter: carWorld,
                                               home: princessHomePosition)
-        walkInside = PrincessBoarding.cabinPoint(door: door.position(relativeTo: nil),
-                                                   carCenter: carWorld,
-                                                   home: princessHomePosition)
+        // 落点放在门外踏板上：车厢是实心的，塞进去就会被箱壁切掉半身。
+        walkInside = PrincessBoarding.boardedPoint(door: door.position(relativeTo: nil),
+                                                  carCenter: carWorld,
+                                                  home: princessHomePosition)
         walkLift = PrincessBoarding.floorHeight(carriage.geometry)
         walkDuration = PrincessBoarding.walkDuration(
             forDistance: PrincessBoarding.flatDistance(walkStart, walkEnd))
         boardOffset = walkEnd - carWorld
         walkElapsed = 0
         isPrincessWalking = true
+        // 镜头：先环绕给"她与车门"的关系，再中景跟她的步子，最后退成全景看整车。
+        playChoreography(.board)
         stageMark("board:begin")
         // 立刻切成 walk：idle 是叉腰站姿，拿它平移就是"滑步"。
         _ = try? princess.playWalk()
@@ -1332,6 +1347,8 @@ public final class PrincessARViewModel: ObservableObject {
 
     public func driveCarriageForward(metres: Float = 0.24) {
         guard canDriveCarriage else { return }
+        // 镜头：拉远交代"车马要走" → 摇向车头 → 升起看整条车道。
+        playChoreography(.drive)
         let parked = CarriageMotion.pose(phase: .princessArrived, progress: 1,
                                          geometry: carriage.geometry)
         driveStartOffset = parked.offset

@@ -52,6 +52,27 @@ public enum PrincessBoarding {
         let inward = simd_length(dir) > 1e-4 ? simd_normalize(dir) : SIMD3<Float>(0, 0, 0)
         return SIMD3<Float>(door.x + inward.x * cabinInset, home.y, door.z + inward.z * cabinInset)
     }
+    /// 踏板进深（米）。人站在门上，但仍往外让出这一小段，绝不和车壁相交。
+    public static let stepDepth: Float = 0.08
+
+    /// 上车后的落点。
+    ///
+    /// 为什么不是 `cabinPoint`（往车厢里内缩 0.20 m）：车厢是**实心几何体**，
+    /// 模型里没有可进入的内部空间。把她塞进去，箱壁就会把她下半身切掉——
+    /// 这正是 `ui-26` 那帧"人站在车厢里、腿不见"的原因。
+    /// 所以落点放在门外踏板前方（`standGap + stepDepth`），只按踏板上沿抬高，
+    /// 观感是"一步踏上马车"，而且永远不会被几何体切开。
+    public static func boardedPoint(door: SIMD3<Float>,
+                                    carCenter: SIMD3<Float>,
+                                    home: SIMD3<Float>) -> SIMD3<Float> {
+        let outside = standPoint(door: door, carCenter: carCenter, home: home)
+        var outward = SIMD3<Float>(outside.x - door.x, 0, outside.z - door.z)
+        if simd_length(outward) < 1e-4 {
+            outward = SIMD3<Float>(home.x - door.x, 0, home.z - door.z)
+        }
+        let dir = simd_length(outward) > 1e-4 ? simd_normalize(outward) : SIMD3<Float>(0, 0, 1)
+        return SIMD3<Float>(outside.x + dir.x * stepDepth, home.y, outside.z + dir.z * stepDepth)
+    }
     /// 车门外的站立点：从门中心沿"车→人"的水平外向推 `standGap`，
     /// 高度仍落在地面（上台阶是后一段）。
     public static func standPoint(door: SIMD3<Float>,

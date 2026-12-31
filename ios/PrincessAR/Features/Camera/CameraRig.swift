@@ -6,8 +6,12 @@
 //
 //  为什么不用 RealityKit 的 move(to:)：
 //  它只会直线插值位置与朝向，做不出"绕人走弧""先抬眼再抬机位"这类镜头语法，
-//  而且 setFraming 与运镜会互相打断。这里自己跑一条曲线，暂停/被打断都好控，
-//  也为后面"跟着马车走"留了接口（外部只要每帧问 playback.pose 就行）。
+//  而且 setFraming 与运镜会互相打断。这里自己跑一条曲线，暂停/被打断都好控。
+//
+//  两条入口：
+//    * `play(_:)`        —— 用户手动点一个运镜；
+//    * `playSequence(_:)` —— 按场次镜头谱自动走完一串（入场/上车/驱车/跳舞）。
+//  后者才是"镜头语言"：单镜再准，串不起来还是散的。
 //
 
 import Foundation
@@ -24,9 +28,16 @@ final class CameraRig {
     private var link: CADisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
 
+    /// 正在走的镜头谱；为空表示没有场次在拍。
+    private var sequence: CameraSequence?
+    private var holdTimer: Timer?
+    /// 场次播完的回调（HUD 收尾、状态回写用）。
+    private var completion: (() -> Void)?
+
     /// 当前景别。运镜结束后会自动落到最接近的那一档，于是连点"推近"能一档档推进。
     private(set) var framing: CameraFraming = .full
     var isPlaying: Bool { playback != nil }
+    var isRunningSequence: Bool { sequence != nil }
     /// 正在播的运镜名，给 HUD 用。
     var currentMoveName: String? { playback.map { $0.plan.kind.displayName } }
 
@@ -40,27 +51,106 @@ final class CameraRig {
     /// 瞬时落到某一档景别（切换景别是剪辑点，不需要运动过程）。
     func setFraming(_ framing: CameraFraming) {
         stop()
+        applyFraming(framing)
+    }
+
+    private func applyFraming(_ framing: CameraFraming) {
         self.framing = framing
         apply(director.pose(for: framing))
     }
 
-    // MARK: - 运镜
+    // MARK: - 单镜运镜
 
     /// 播一段运镜。返回 false 表示这一档已经到头（比如特写上再推）。
     @discardableResult
     func play(_ kind: CameraMoveKind) -> Bool {
         guard let plan = director.plan(kind, from: framing) else { return false }
         stop()
+        startPlayback(plan)
+        return true
+    }
+
+    // MARK: - 场次镜头谱
+
+    /// 按镜头谱自动走完一整段戏。会打断上一段（用户点了新按钮就该立刻转场）。
+    func playSequence(_ shots: [CameraShot], onFinish: (() -> Void)? = nil) {
+        stop()
+        guard !shots.isEmpty else { onFinish?(); return }
+        sequence = CameraSequence(shots)
+        completion = onFinish
+        startCurrentShot()
+    }
+
+    private func startCurrentShot() {
+        guard let shot = sequence?.current else {
+            finishSequence()
+            return
+        }
+        applyFraming(shot.framing)
+        if let move = shot.move, let plan = director.plan(move, from: shot.framing) {
+            pendingHold = shot.hold
+            startPlayback(plan)
+        } else {
+            // 定场镜，或这一档已经到头：直接按停留时间停住再看下一镜。
+            scheduleHold(shot.hold)
+        }
+    }
+
+    /// 当前这一镜播完后要停多久。
+    private var pendingHold: TimeInterval = 0
+
+    private func startPlayback(_ plan: CameraMovePlan) {
         playback = CameraPlayback(plan: plan, director: director)
         lastTimestamp = 0
+        guard link == nil else { return }
         let l = CADisplayLink(target: self, selector: #selector(step(_:)))
         l.add(to: .main, forMode: .common)
         link = l
-        return true
+    }
+
+    private func scheduleHold(_ seconds: TimeInterval) {
+        holdTimer?.invalidate()
+        guard seconds > 0 else {
+            advanceShot()
+            return
+        }
+        holdTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.advanceShot()
+            }
+        }
+    }
+
+    private func advanceShot() {
+        guard sequence != nil else { return }
+        sequence?.advance()
+        if sequence?.isFinished == true {
+            finishSequence()
+        } else {
+            startCurrentShot()
+        }
+    }
+
+    private func finishSequence() {
+        let done = completion
+        sequence = nil
+        completion = nil
+        pendingHold = 0
+        stopLinkOnly()
+        done?()
     }
 
     /// 主动打断（换装、上车、用户再点别的）。
     func stop() {
+        stopLinkOnly()
+        holdTimer?.invalidate()
+        holdTimer = nil
+        sequence = nil
+        completion = nil
+        pendingHold = 0
+    }
+
+    private func stopLinkOnly() {
         link?.invalidate()
         link = nil
         playback = nil
@@ -68,7 +158,7 @@ final class CameraRig {
     }
 
     @objc private func step(_ link: CADisplayLink) {
-        guard var pb = playback else { stop(); return }
+        guard var pb = playback else { stopLinkOnly(); return }
         let dt = lastTimestamp == 0 ? 1.0 / 60.0 : link.timestamp - lastTimestamp
         lastTimestamp = link.timestamp
         let pose = pb.tick(dt)
@@ -79,7 +169,11 @@ final class CameraRig {
 
         if finished {
             framing = nearestFraming(to: finalPose)
-            stop()
+            stopLinkOnly()
+            // 在镜头谱里：一镜播完进入停留；手动单镜：到这里就结束。
+            if sequence != nil {
+                scheduleHold(pendingHold)
+            }
         }
     }
 
