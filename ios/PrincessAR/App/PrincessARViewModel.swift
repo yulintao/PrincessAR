@@ -643,7 +643,12 @@ public final class PrincessARViewModel: ObservableObject {
         let inside = normalized.x > -0.1 && normalized.x < 1.1
             && normalized.y > -0.1 && normalized.y < 1.1
         carriageScreenPoint = inside ? normalized : nil
-        replaceCarriageToken(String(format: "carriage@%.2f,%.2f", normalized.x, normalized.y))
+        // 屏幕坐标会被运镜带着走：驱车时会切到 .drive 镜头谱，同一个世界位置
+        // 在切换前后投到屏幕上的 x 完全不同（实测 0.70 → 0.45）。所以"车有没有
+        // 真的往前走"只能看世界坐标，屏幕坐标只能用来判断"在不在画幅里"。
+        let worldX = center.x - princessHomePosition.x
+        replaceCarriageToken(String(format: "carriage@%.2f,%.2f", normalized.x, normalized.y),
+                             worldX: worldX)
     }
 
     /// 公主的屏幕探针：UI 测试靠它断言"她确实朝马车走了、站上去了"。
@@ -675,10 +680,15 @@ public final class PrincessARViewModel: ObservableObject {
         stageDiag = parts.joined(separator: " → ")
     }
     /// 探针 token 每帧刷新，但不能让 stageDiag 无限增长：同名前缀的旧 token 先剔掉。
-    private func replaceCarriageToken(_ token: String) {
+    private func replaceCarriageToken(_ token: String, worldX: Float? = nil) {
         var parts = stageDiag.components(separatedBy: " → ")
-        parts.removeAll { $0.hasPrefix("carriage@") || $0 == "carriage:off" }
+        // 前缀用 "carriage" 而不是 "carriage@"：世界坐标 token 也要一起清掉，
+        // 否则每帧追加一条，stageDiag 会长到把界面顶飞。
+        parts.removeAll { $0.hasPrefix("carriage") || $0 == "carriage:off" }
         parts.append(token)
+        if let worldX {
+            parts.append(String(format: "carriageWorld@%.2f", worldX))
+        }
         stageDiag = parts.joined(separator: " → ")
     }
 

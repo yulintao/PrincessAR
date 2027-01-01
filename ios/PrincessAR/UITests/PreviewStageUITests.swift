@@ -258,16 +258,28 @@ final class PreviewStageUITests: XCTestCase {
             capture(name: "ui-2\(1 + index)-carriage-phase-\(index + 1)",
                     note: "马车入场第 \(index + 1) 张（累计 \(3 * (index + 1)) s 左右）")
         }
-        let diag = stageDiag(app)
-        print("status after entrance = \(statusLabel(app)) diag=\(diag)")
         // 入场不该把 App 搞崩、也不该弹错误框。
         XCTAssertFalse(app.alerts.count > 0, "入场上不该弹错误框")
+
+        // 停在半路时车还在画外很正常（它是从画面左侧驶进来的），所以不能拿
+        // "此刻"的位置判画幅——那样会随入场进度随机红绿。等到入场真的收尾
+        // （按钮从「马车」变成「上车」）再量，这才是用户看到的那个静止画面。
+        var settled = false
+        let settleDeadline = Date().addingTimeInterval(40)
+        while Date() < settleDeadline {
+            if entrance.label.contains("上车") { settled = true; break }
+            Thread.sleep(forTimeInterval: 2)
+        }
+        XCTAssertTrue(settled, "入场没演完，按钮仍是「\(entrance.label)」")
+        Thread.sleep(forTimeInterval: 1.0)
+        let diag = stageDiag(app)
+        print("status after entrance = \(statusLabel(app)) diag=\(diag)")
 
         // 过去这条只查"没崩"，于是 ui-22 那张"马车正在入场"里根本没有车也一路绿。
         // 现在要求车厢中心真的投影在画面内：解析探针 carriage@x,y，两个轴都要落在画幅里。
         let tokens = diag.components(separatedBy: " → ")
         let carriageToken = tokens.last { $0.hasPrefix("carriage@") }
-        XCTAssertNotNil(carriageToken, "入场后探针里没有 carriage@，车不在镜头里。diag=\(diag)")
+        XCTAssertNotNil(carriageToken, "入场结束后探针里没有 carriage@，车不在镜头里。diag=\(diag)")
         if let token = carriageToken {
             let numbers = token.dropFirst("carriage@".count).split(separator: ",")
             XCTAssertEqual(numbers.count, 2, "探针格式坏了：\(token)")
@@ -373,7 +385,16 @@ final class PreviewStageUITests: XCTestCase {
                               "公主位置一点没变，等于原地滑了一下没走过去")
         }
 
-        func carriageX() -> Double? {
+        /// 车走了多远只能读世界坐标：点"驱车"会切到 `.drive` 镜头谱，
+        /// 屏幕坐标跟着机位一起变，拿它比大小等于在比两台不同的相机。
+        func carriageWorldX() -> Double? {
+            let tokens = stageDiag(app).components(separatedBy: " → ")
+            guard let token = tokens.last(where: { $0.hasPrefix("carriageWorld@") }) else { return nil }
+            return Double(token.dropFirst("carriageWorld@".count))
+        }
+
+        /// 屏幕坐标只在"车有没有跑出画幅"时用。
+        func carriageScreenX() -> Double? {
             let tokens = stageDiag(app).components(separatedBy: " → ")
             guard let token = tokens.last(where: { $0.hasPrefix("carriage@") }) else { return nil }
             let numbers = token.dropFirst("carriage@".count).split(separator: ",")
@@ -381,18 +402,23 @@ final class PreviewStageUITests: XCTestCase {
             return Double(numbers[0])
         }
 
-        let before = carriageX()
+        let before = carriageWorldX()
+        XCTAssertNotNil(before, "驱车前探针里没有 carriageWorld@：diag=\(stageDiag(app))")
         carriageButton.tap()
         Thread.sleep(forTimeInterval: 2.5)
         capture(name: "ui-25-carriage-drove", note: "点过「驱车」之后")
-        let after = carriageX()
+        let after = carriageWorldX()
+        let screenAfter = carriageScreenX()
         XCTAssertFalse(app.alerts.count > 0, "驱车不该弹错误框")
         if let before, let after {
-            XCTAssertGreaterThan(after, before + 0.01,
-                                 "驱车后车没动：before=\(before) after=\(after) diag=\(stageDiag(app))")
-            // 驱动的那一段必须仍在画幅里：上一版一次走 1.2 m，车直接开到屏幕外（x=1.53），
+            XCTAssertGreaterThan(after, before + 0.10,
+                                 "驱车后车没往前挪：before=\(before) after=\(after) diag=\(stageDiag(app))")
+        }
+        if let screenAfter {
+            // 驱动的那一段必须仍留在画幅里：上一版一次走 1.2 m，车直接开到屏幕外，
             // 截图里只剩公主站在空地上，用户看到的就是"车没了"。
-            XCTAssertLessThanOrEqual(after, 0.97, "驱车后车跑出画幅：after=\(after)")
+            XCTAssertTrue((0.02...0.98).contains(screenAfter),
+                          "驱车后车跑出画幅：screenX=\(screenAfter) diag=\(stageDiag(app))")
         }
         // 再点一次是「停车」，不该崩。
         carriageButton.tap()
